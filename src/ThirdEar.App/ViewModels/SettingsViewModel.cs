@@ -164,12 +164,14 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         CustomModelDirectory = s.CustomModelDirectory ?? string.Empty;
 
         ModelsDirectoryPath = _modelManager.ModelsRootDirectory;
+        SpeakerModelInfoText = $"{SpeakerModelDescriptor.Default.DisplayName} · {SpeakerModelDescriptor.Default.FormattedSize}";
 
-        LoadModels();
-        RefreshDevices();
+        SeedModels();
+        SeedDefaultDevices();
         LoadHotkeys();
 
         _deviceProvider.DevicesChanged += OnDevicesChanged;
+        _ = RefreshInitialStateAsync();
     }
 
     private void OnDevicesChanged(object? sender, EventArgs e)
@@ -177,10 +179,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         if (_disposed)
             return;
 
-        if (_dispatcherQueue.HasThreadAccess)
-            RefreshDevices();
-        else
-            _ = _dispatcherQueue.TryEnqueue(RefreshDevices);
+        _ = RefreshDevicesAsync();
     }
 
     public void Dispose()
@@ -317,10 +316,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial bool MinimizeToTrayOnClose { get; set; }
     [ObservableProperty] public partial string CustomModelDirectory { get; set; } = string.Empty;
     [ObservableProperty] public partial string StatusNote { get; set; } = string.Empty;
-
-    public string SpeakerModelInfoText => _modelManager.IsSpeakerModelInstalled()
-        ? $"{SpeakerModelDescriptor.Default.DisplayName} · Installed"
-        : $"{SpeakerModelDescriptor.Default.DisplayName} · {SpeakerModelDescriptor.Default.FormattedSize} (auto-downloads when enabled)";
+    [ObservableProperty] public partial string SpeakerModelInfoText { get; set; } = string.Empty;
 
     public string EndpointTrailingSilenceLabel => $"{EndpointTrailingSilence:F2}s";
     public string SpeakerSensitivityLabel => $"{SpeakerSimilarityThreshold:F2}";
@@ -328,39 +324,117 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public string CaptionFontSizeLabel => $"{CaptionFontSize:F1} pt";
     public string WindowOpacityLabel => $"{WindowOpacity:P0}";
 
-    private void LoadModels()
+    private void SeedModels()
     {
         Models.Clear();
         string selectedId = _mainVm.Settings.SelectedModelId;
         foreach (var desc in AsrModelCatalog.All)
         {
-            bool installed = _modelManager.IsModelInstalled(desc);
             bool selected = string.IsNullOrWhiteSpace(_mainVm.Settings.CustomModelDirectory)
                             && string.Equals(desc.Id, selectedId, StringComparison.OrdinalIgnoreCase);
-            Models.Add(new ModelItemViewModel(desc, installed, selected));
+            Models.Add(new ModelItemViewModel(desc, isInstalled: selected && _mainVm.IsModelLoaded, isSelected: selected));
         }
     }
 
-    [RelayCommand]
-    private void RefreshDevices()
+    private void SeedDefaultDevices()
     {
-        string desiredSysId = SelectedSystemDevice?.Id ?? _mainVm.Settings.SystemDeviceId;
-        string desiredMicId = SelectedMicrophoneDevice?.Id ?? _mainVm.Settings.MicrophoneDeviceId;
-
         SystemDevices.Clear();
-        foreach (var dev in _deviceProvider.GetDevices(AudioSourceKind.System))
-            SystemDevices.Add(dev);
+        SystemDevices.Add(AudioDeviceInfo.SystemDefault(AudioSourceKind.System));
+        SystemDevices.Add(AudioDeviceInfo.CommunicationsDefault(AudioSourceKind.System));
 
         MicrophoneDevices.Clear();
-        foreach (var dev in _deviceProvider.GetDevices(AudioSourceKind.Microphone))
-            MicrophoneDevices.Add(dev);
+        MicrophoneDevices.Add(AudioDeviceInfo.SystemDefault(AudioSourceKind.Microphone));
 
-        SelectedSystemDevice = SystemDevices.FirstOrDefault(d => d.Id == desiredSysId)
+        SelectedSystemDevice = SystemDevices.FirstOrDefault(d => d.Id == _mainVm.Settings.SystemDeviceId)
                                ?? SystemDevices.FirstOrDefault();
-        SelectedMicrophoneDevice = MicrophoneDevices.FirstOrDefault(d => d.Id == desiredMicId)
+        SelectedMicrophoneDevice = MicrophoneDevices.FirstOrDefault(d => d.Id == _mainVm.Settings.MicrophoneDeviceId)
                                    ?? MicrophoneDevices.FirstOrDefault();
         OnPropertyChanged(nameof(SelectedSystemDeviceIndex));
         OnPropertyChanged(nameof(SelectedMicrophoneDeviceIndex));
+    }
+
+    private async Task RefreshInitialStateAsync()
+    {
+        var modelTask = Task.Run(() =>
+        {
+            var installedMap = new bool[AsrModelCatalog.All.Count];
+            for (int i = 0; i < AsrModelCatalog.All.Count; i++)
+                installedMap[i] = _modelManager.IsModelInstalled(AsrModelCatalog.All[i]);
+            bool speakerInstalled = _modelManager.IsSpeakerModelInstalled();
+            return (installedMap, speakerInstalled);
+        });
+
+        var devicesTask = RefreshDevicesAsync();
+
+        try
+        {
+            var (installedMap, speakerInstalled) = await modelTask;
+            if (!_disposed)
+            {
+                _ = _dispatcherQueue.TryEnqueue(() =>
+                {
+                    if (_disposed) return;
+                    for (int i = 0; i < Math.Min(installedMap.Length, Models.Count); i++)
+                        Models[i].IsInstalled = installedMap[i];
+
+                    SpeakerModelInfoText = speakerInstalled
+                        ? $"{SpeakerModelDescriptor.Default.DisplayName} · Installed"
+                        : $"{SpeakerModelDescriptor.Default.DisplayName} · {SpeakerModelDescriptor.Default.FormattedSize} (auto-downloads when enabled)";
+                });
+            }
+        }
+        catch
+        {
+            // Ignore transient IO failures during dialog close
+        }
+
+        try { await devicesTask; } catch { }
+    }
+
+    [RelayCommand]
+    private async Task RefreshDevicesAsync()
+    {
+        if (_disposed)
+            return;
+
+        IReadOnlyList<AudioDeviceInfo> sysList;
+        IReadOnlyList<AudioDeviceInfo> micList;
+        try
+        {
+            (sysList, micList) = await Task.Run(() =>
+                (_deviceProvider.GetDevices(AudioSourceKind.System),
+                 _deviceProvider.GetDevices(AudioSourceKind.Microphone)));
+        }
+        catch
+        {
+            return;
+        }
+
+        if (_disposed)
+            return;
+
+        _ = _dispatcherQueue.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+
+            string desiredSysId = SelectedSystemDevice?.Id ?? _mainVm.Settings.SystemDeviceId;
+            string desiredMicId = SelectedMicrophoneDevice?.Id ?? _mainVm.Settings.MicrophoneDeviceId;
+
+            SystemDevices.Clear();
+            foreach (var dev in sysList)
+                SystemDevices.Add(dev);
+
+            MicrophoneDevices.Clear();
+            foreach (var dev in micList)
+                MicrophoneDevices.Add(dev);
+
+            SelectedSystemDevice = SystemDevices.FirstOrDefault(d => d.Id == desiredSysId)
+                                   ?? SystemDevices.FirstOrDefault();
+            SelectedMicrophoneDevice = MicrophoneDevices.FirstOrDefault(d => d.Id == desiredMicId)
+                                       ?? MicrophoneDevices.FirstOrDefault();
+            OnPropertyChanged(nameof(SelectedSystemDeviceIndex));
+            OnPropertyChanged(nameof(SelectedMicrophoneDeviceIndex));
+        });
     }
 
     private void LoadHotkeys()
@@ -426,14 +500,16 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    public void DeleteModel(ModelItemViewModel? item)
+    public async Task DeleteModelAsync(ModelItemViewModel? item)
     {
-        if (item is null || !item.IsInstalled || item.IsSelected)
+        if (item is null || !item.IsInstalled || item.IsSelected || item.IsBusy)
             return;
 
+        item.IsBusy = true;
+        item.StatusLabel = "Deleting...";
         try
         {
-            _modelManager.DeleteModel(item.Descriptor);
+            await Task.Run(() => _modelManager.DeleteModel(item.Descriptor));
             item.IsInstalled = false;
             StatusNote = $"Deleted {item.DisplayName}";
         }
@@ -441,22 +517,28 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         {
             StatusNote = $"Could not delete: {ex.Message}";
         }
+        finally
+        {
+            item.IsBusy = false;
+            item.StatusLabel = string.Empty;
+        }
     }
 
     [RelayCommand]
     private async Task LoadCustomModelAsync()
     {
-        if (string.IsNullOrWhiteSpace(CustomModelDirectory))
+        string dir = CustomModelDirectory;
+        if (string.IsNullOrWhiteSpace(dir))
             return;
 
-        var detected = ModelManager.TryDetectCustomModel(CustomModelDirectory);
+        var detected = await Task.Run(() => ModelManager.TryDetectCustomModel(dir));
         if (detected is null)
         {
             StatusNote = "No valid Sherpa-ONNX streaming model (tokens.txt + .onnx) found in that folder.";
             return;
         }
 
-        _mainVm.Settings.CustomModelDirectory = CustomModelDirectory.Trim();
+        _mainVm.Settings.CustomModelDirectory = dir.Trim();
         _mainVm.SaveSettingsQuietly();
 
         foreach (var m in Models)

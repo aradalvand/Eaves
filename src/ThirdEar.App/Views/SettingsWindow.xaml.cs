@@ -148,10 +148,10 @@ public sealed partial class SettingsWindow : Window
             await ViewModel.SelectOrDownloadModelAsync(item);
     }
 
-    private void OnModelDeleteClick(object sender, RoutedEventArgs e)
+    private async void OnModelDeleteClick(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.DataContext is ModelItemViewModel item)
-            ViewModel.DeleteModel(item);
+            await ViewModel.DeleteModelAsync(item);
     }
 
     private void OnBeginHotkeyCaptureClick(object sender, RoutedEventArgs e)

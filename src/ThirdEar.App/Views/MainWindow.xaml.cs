@@ -432,7 +432,7 @@ public sealed partial class MainWindow : Window
         AppWindow.MoveAndResize(new RectInt32(pxX, pxY, pxW, pxH));
     }
 
-    private void SaveWindowPlacement()
+    private void SaveWindowPlacement(bool sync = false)
     {
         var s = ViewModel.Settings;
         if (_presenter.State == OverlappedPresenterState.Restored)
@@ -448,7 +448,10 @@ public sealed partial class MainWindow : Window
                 : Math.Round(AppWindow.Size.Height / scale, 1);
         }
 
-        ViewModel.SaveSettingsQuietly();
+        if (sync)
+            ViewModel.SaveSettingsSync();
+        else
+            ViewModel.SaveSettingsQuietly();
     }
 
     private void OnCompactToggleClick(object sender, RoutedEventArgs e)
@@ -472,9 +475,10 @@ public sealed partial class MainWindow : Window
 
     private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        SaveWindowPlacement();
+        bool hideToTray = !_isExplicitExit && ViewModel.Settings.MinimizeToTrayOnClose;
+        SaveWindowPlacement(sync: !hideToTray);
 
-        if (!_isExplicitExit && ViewModel.Settings.MinimizeToTrayOnClose)
+        if (hideToTray)
         {
             args.Cancel = true;
             DwmBackdropHelper.HideWindow(_hwnd);

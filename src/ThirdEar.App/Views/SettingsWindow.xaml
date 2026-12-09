@@ -249,7 +249,7 @@
                     <CheckBox Content="Distinguish remote voices on System audio (Speaker 1, Speaker 2, ...)"
                               IsChecked="{x:Bind ViewModel.DistinguishSystemSpeakers, Mode=TwoWay}"
                               Margin="0,0,0,4" />
-                    <TextBlock Text="{x:Bind ViewModel.SpeakerModelInfoText}"
+                    <TextBlock Text="{x:Bind ViewModel.SpeakerModelInfoText, Mode=OneWay}"
                                FontSize="11.5"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                Margin="0,0,0,10" />

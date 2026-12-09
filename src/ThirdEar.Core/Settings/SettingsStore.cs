@@ -55,17 +55,22 @@ public sealed class SettingsStore
         }
     }
 
-    public void Save(AppSettings settings)
+    public string Serialize(AppSettings settings)
     {
         settings.EnsureValid();
+        return JsonSerializer.Serialize(settings, AppSettingsJsonContext.Default.AppSettings);
+    }
 
+    public void Save(AppSettings settings) => SaveRawJson(Serialize(settings));
+
+    public void SaveRawJson(string json)
+    {
         lock (_ioLock)
         {
             string? dir = Path.GetDirectoryName(_settingsPath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            string json = JsonSerializer.Serialize(settings, AppSettingsJsonContext.Default.AppSettings);
             string tempPath = $"{_settingsPath}.{Guid.NewGuid():N}.tmp";
             try
             {

@@ -43,6 +43,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     private long _micLastArrivalTicks;
     private int _sysQueuedChunks;
     private int _micQueuedChunks;
+    private long _clearEpoch;
 
     private readonly Dictionary<AudioSourceKind, bool> _hasPendingPartial = new()
     {
@@ -162,11 +163,27 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     }
 
     /// <summary>
+    /// Lock-free instant marker called on the UI thread when Clear is clicked so any in-flight
+    /// pre-Clear ASR chunk drops its stale result instead of flashing ghost text back into the UI
+    /// while <see cref="ResetTranscriptionState"/> runs asynchronously on a background thread.
+    /// </summary>
+    public void BeginClear()
+    {
+        Interlocked.Increment(ref _clearEpoch);
+    }
+
+    /// <summary>
     /// Resets in-progress ASR buffers, pending partials, pre-roll queues, and speaker profiles
     /// cleanly (called when the user clicks Clear Transcript so pre-Clear words never reappear).
     /// </summary>
     public void ResetTranscriptionState()
     {
+        Interlocked.Increment(ref _clearEpoch);
+
+        // Drain any already-queued pre-Clear audio chunks so they aren't decoded after reset
+        while (_audioChannel.Reader.TryRead(out var stale))
+            DecrementQueuedCount(stale.Source);
+
         lock (_pipelineLock)
         {
             if (_engine.IsLoaded)
@@ -570,23 +587,30 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                 }
 
                 // Serialize pre-roll replay + current chunk + transcript commit atomically so watchdog/flush can never race
+                long epochBefore = Volatile.Read(ref _clearEpoch);
                 lock (_pipelineLock)
                 {
-                    if (_isPaused || !_engine.IsLoaded)
+                    if (_isPaused || !_engine.IsLoaded || Volatile.Read(ref _clearEpoch) != epochBefore)
                         continue;
 
                     if (preRollReplay is not null)
                     {
                         for (int i = 0; i < preRollReplay.Count; i++)
                         {
+                            if (Volatile.Read(ref _clearEpoch) != epochBefore)
+                                break;
                             var preRes = _engine.ProcessAudio(chunk.Source, preRollReplay[i], allowLivePreview: false);
-                            if (preRes.IsEndpoint || preRes.HasTextChanged)
+                            if (Volatile.Read(ref _clearEpoch) == epochBefore && (preRes.IsEndpoint || preRes.HasTextChanged))
                                 HandleStepResultLocked(chunk.Source, preRes, chunk.Timestamp);
                         }
                     }
 
+                    if (Volatile.Read(ref _clearEpoch) != epochBefore)
+                        continue;
+
                     var result = _engine.ProcessAudio(chunk.Source, chunk.Samples16kMono, allowLivePreview);
-                    HandleStepResultLocked(chunk.Source, result, chunk.Timestamp);
+                    if (Volatile.Read(ref _clearEpoch) == epochBefore)
+                        HandleStepResultLocked(chunk.Source, result, chunk.Timestamp);
                 }
             }
         }
@@ -627,9 +651,10 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                     if (!hasPartial && !_engine.HasBufferedSpeech(source))
                         continue;
 
+                    long wdEpoch = Volatile.Read(ref _clearEpoch);
                     lock (_pipelineLock)
                     {
-                        if (_isPaused || !_engine.IsLoaded)
+                        if (_isPaused || !_engine.IsLoaded || Volatile.Read(ref _clearEpoch) != wdEpoch)
                             continue;
 
                         // Re-verify inside _pipelineLock so fresh audio arriving while waiting never gets fake silence
@@ -637,7 +662,8 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                             continue;
 
                         var result = _engine.FeedSilence(source, durationMs: 100);
-                        HandleStepResultLocked(source, result, DateTimeOffset.Now);
+                        if (Volatile.Read(ref _clearEpoch) == wdEpoch)
+                            HandleStepResultLocked(source, result, DateTimeOffset.Now);
                     }
 
                     if (source == AudioSourceKind.System)

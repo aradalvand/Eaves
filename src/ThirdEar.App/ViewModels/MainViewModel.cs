@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Threading.Channels;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Dispatching;
@@ -40,6 +41,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private readonly SemaphoreSlim _modelLoadGate = new(1, 1);
     private readonly Lock _deviceDebounceLock = new();
+    private readonly Channel<Action> _controlChannel;
+    private readonly Channel<string> _settingsSaveChannel;
+    private readonly Channel<string> _autoCopyChannel;
     private CancellationTokenSource? _modelLoadCts;
     private CancellationTokenSource? _downloadCts;
     private CancellationTokenSource? _speakerDownloadCts;
@@ -138,6 +142,28 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             _toastTimer.Stop();
             IsToastVisible = false;
         };
+
+        _controlChannel = Channel.CreateUnbounded<Action>(new UnboundedChannelOptions
+        {
+            SingleReader = true,
+            SingleWriter = false
+        });
+        _settingsSaveChannel = Channel.CreateBounded<string>(new BoundedChannelOptions(1)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.DropOldest
+        });
+        _autoCopyChannel = Channel.CreateBounded<string>(new BoundedChannelOptions(1)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.DropOldest
+        });
+
+        _ = Task.Run(RunControlWorkerAsync);
+        _ = Task.Run(RunSettingsSaveWorkerAsync);
+        _ = Task.Run(RunAutoCopyWorkerAsync);
 
         RefreshShortcutHints();
         _constructed = true;
@@ -331,22 +357,22 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         if (!_constructed) return;
         Settings.CaptureSystemAudio = value;
-        _coordinator.SetSystemEnabled(value);
         SaveSettingsQuietly();
         OnPropertyChanged(nameof(IsActivelyListening));
         OnPropertyChanged(nameof(StatusDotBrush));
         StatusMessage = BuildListeningStatus();
+        EnqueueControlAction(() => _coordinator.SetSystemEnabled(value));
     }
 
     partial void OnIsMicEnabledChanged(bool value)
     {
         if (!_constructed) return;
         Settings.CaptureMicrophone = value;
-        _coordinator.SetMicrophoneEnabled(value);
         SaveSettingsQuietly();
         OnPropertyChanged(nameof(IsActivelyListening));
         OnPropertyChanged(nameof(StatusDotBrush));
         StatusMessage = BuildListeningStatus();
+        EnqueueControlAction(() => _coordinator.SetMicrophoneEnabled(value));
     }
 
     partial void OnIsAlwaysOnTopChanged(bool value)
@@ -465,15 +491,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (Settings.DistinguishSystemSpeakers)
             _ = EnsureSpeakerIdentifierReadyAsync(silentIfInstalled: true);
 
-        _coordinator.ConfigureSources(
-            Settings.CaptureSystemAudio,
-            Settings.SystemDeviceId,
-            Settings.CaptureMicrophone,
-            Settings.MicrophoneDeviceId);
+        bool capSys = Settings.CaptureSystemAudio;
+        string sysId = Settings.SystemDeviceId;
+        bool capMic = Settings.CaptureMicrophone;
+        string micId = Settings.MicrophoneDeviceId;
+        EnqueueControlAction(() => _coordinator.ConfigureSources(capSys, sysId, capMic, micId));
 
-        if (!string.IsNullOrWhiteSpace(Settings.CustomModelDirectory))
+        string? customDir = Settings.CustomModelDirectory;
+        if (!string.IsNullOrWhiteSpace(customDir))
         {
-            var custom = ModelManager.TryDetectCustomModel(Settings.CustomModelDirectory);
+            var custom = await Task.Run(() => ModelManager.TryDetectCustomModel(customDir));
             if (custom is not null)
             {
                 await LoadModelFilesAsync(custom);
@@ -484,24 +511,32 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         var descriptor = AsrModelCatalog.FindOrDefault(Settings.SelectedModelId);
         SelectedOnboardingModel = descriptor;
 
-        var installed = _modelManager.ResolveInstalledModel(descriptor);
+        var (installed, fallbackDescriptor) = await Task.Run(() =>
+        {
+            var primary = _modelManager.ResolveInstalledModel(descriptor);
+            if (primary is not null)
+                return (primary, (AsrModelDescriptor?)null);
+
+            foreach (var candidate in AsrModelCatalog.All)
+            {
+                var found = _modelManager.ResolveInstalledModel(candidate);
+                if (found is not null)
+                    return (found, candidate);
+            }
+
+            return ((AsrModelFiles?)null, (AsrModelDescriptor?)null);
+        });
+
         if (installed is not null)
         {
+            if (fallbackDescriptor is not null)
+            {
+                Settings.SelectedModelId = fallbackDescriptor.Id;
+                SelectedOnboardingModel = fallbackDescriptor;
+                SaveSettingsQuietly();
+            }
             await LoadModelFilesAsync(installed);
             return;
-        }
-
-        foreach (var candidate in AsrModelCatalog.All)
-        {
-            var found = _modelManager.ResolveInstalledModel(candidate);
-            if (found is not null)
-            {
-                Settings.SelectedModelId = candidate.Id;
-                SelectedOnboardingModel = candidate;
-                SaveSettingsQuietly();
-                await LoadModelFilesAsync(found);
-                return;
-            }
         }
 
         NeedsModelDownload = true;
@@ -547,8 +582,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             ActiveModelName = modelFiles.DisplayName;
             IsModelLoaded = true;
-            _coordinator.NotifyModelStateChanged();
             StatusMessage = BuildListeningStatus();
+            await EnqueueControlActionAsync(() => _coordinator.NotifyModelStateChanged());
         }
         catch (OperationCanceledException)
         {
@@ -579,7 +614,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         SelectedOnboardingModel = model;
         SaveSettingsQuietly();
 
-        var installed = _modelManager.ResolveInstalledModel(model);
+        var installed = await Task.Run(() => _modelManager.ResolveInstalledModel(model));
         if (installed is not null)
             await LoadModelFilesAsync(installed);
         else
@@ -607,16 +642,17 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         if (reloadModel)
         {
-            if (!string.IsNullOrWhiteSpace(Settings.CustomModelDirectory))
+            string? customDir = Settings.CustomModelDirectory;
+            if (!string.IsNullOrWhiteSpace(customDir))
             {
-                var custom = ModelManager.TryDetectCustomModel(Settings.CustomModelDirectory);
+                var custom = await Task.Run(() => ModelManager.TryDetectCustomModel(customDir));
                 if (custom is not null)
                     await LoadModelFilesAsync(custom);
             }
             else
             {
                 var model = AsrModelCatalog.FindOrDefault(Settings.SelectedModelId);
-                var installed = _modelManager.ResolveInstalledModel(model);
+                var installed = await Task.Run(() => _modelManager.ResolveInstalledModel(model));
                 if (installed is not null)
                     await LoadModelFilesAsync(installed);
             }
@@ -626,7 +662,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             string sysDev = Settings.SystemDeviceId;
             string micDev = Settings.MicrophoneDeviceId;
-            await Task.Run(() =>
+            await EnqueueControlActionAsync(() =>
             {
                 _coordinator.RestartSource(AudioSourceKind.System, sysDev);
                 _coordinator.RestartSource(AudioSourceKind.Microphone, micDev);
@@ -714,9 +750,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private void TogglePause()
     {
-        IsPaused = !IsPaused;
-        _coordinator.SetPaused(IsPaused);
-        ShowToast(IsPaused ? "Paused" : "Listening");
+        bool paused = !IsPaused;
+        IsPaused = paused;
+        ShowToast(paused ? "Paused" : "Listening");
+        EnqueueControlAction(() => _coordinator.SetPaused(paused));
     }
 
     [RelayCommand]
@@ -735,9 +772,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private void ResetDetectedVoices()
     {
-        _coordinator.ResetSpeakers();
-        RefreshStatusChips();
         ShowToast("Speaker voice profiles reset");
+        EnqueueControlAction(() =>
+        {
+            _coordinator.ResetSpeakers();
+            _ = _dispatcherQueue.TryEnqueue(RefreshStatusChips);
+        });
     }
 
     public async Task EnsureSpeakerIdentifierReadyAsync(bool silentIfInstalled = false)
@@ -750,7 +790,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             _speakerIdentifier.SimilarityThreshold = Settings.SpeakerSimilarityThreshold;
 
-            string? path = _modelManager.ResolveInstalledSpeakerModel();
+            string? path = await Task.Run(() => _modelManager.ResolveInstalledSpeakerModel());
             if (path is null)
             {
                 ShowToast($"Downloading Voice ID model ({SpeakerModelDescriptor.Default.FormattedSize})...");
@@ -799,13 +839,18 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private void ClearTranscript()
     {
-        _coordinator.ResetTranscriptionState();
+        _coordinator.BeginClear();
         _transcriptStore.Clear();
         _lastAutoCopiedText = string.Empty;
         AutoCopyStatusText = "Auto-Copy live";
         RefreshTranscriptStats();
         RefreshStatusChips();
         ShowToast("Transcript cleared");
+        EnqueueControlAction(() =>
+        {
+            _coordinator.ResetTranscriptionState();
+            _ = _dispatcherQueue.TryEnqueue(RefreshStatusChips);
+        });
     }
 
     [RelayCommand]
@@ -1084,11 +1129,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (string.Equals(text, _lastAutoCopiedText, StringComparison.Ordinal))
             return;
 
-        if (_clipboardService.TryUpdateLiveClipboard(text))
-        {
-            _lastAutoCopiedText = text;
-            AutoCopyStatusText = "Auto-Copy synced";
-        }
+        _lastAutoCopiedText = text;
+        _ = _autoCopyChannel.Writer.TryWrite(text);
     }
 
     private void OnPartialCleared(object? sender, AudioSourceKind source)
@@ -1337,7 +1379,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     return;
                 }
 
-                _coordinator.RestartSource(kind);
+                await EnqueueControlActionAsync(() => _coordinator.RestartSource(kind));
                 ShowToast(kind == AudioSourceKind.System ? "Switched to new default output" : "Switched to new default mic");
             }
             catch (OperationCanceledException)
@@ -1411,7 +1453,113 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     public void SaveSettingsQuietly()
     {
+        if (_disposed)
+            return;
+
+        try
+        {
+            string json = _settingsStore.Serialize(Settings);
+            _ = _settingsSaveChannel.Writer.TryWrite(json);
+        }
+        catch
+        {
+            // Ignore serialization errors during shutdown
+        }
+    }
+
+    public void SaveSettingsSync()
+    {
         try { _settingsStore.Save(Settings); } catch { }
+    }
+
+    private void EnqueueControlAction(Action action)
+    {
+        if (!_disposed)
+            _ = _controlChannel.Writer.TryWrite(action);
+    }
+
+    private Task EnqueueControlActionAsync(Action action)
+    {
+        if (_disposed)
+            return Task.CompletedTask;
+
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_controlChannel.Writer.TryWrite(() =>
+        {
+            try
+            {
+                action();
+                tcs.TrySetResult();
+            }
+            catch (Exception ex)
+            {
+                tcs.TrySetException(ex);
+            }
+        }))
+        {
+            tcs.TrySetResult();
+        }
+        return tcs.Task;
+    }
+
+    private async Task RunControlWorkerAsync()
+    {
+        try
+        {
+            await foreach (var action in _controlChannel.Reader.ReadAllAsync())
+            {
+                if (_disposed)
+                    break;
+
+                try { action(); } catch { }
+            }
+        }
+        catch
+        {
+            // Channel completed during teardown
+        }
+    }
+
+    private async Task RunSettingsSaveWorkerAsync()
+    {
+        try
+        {
+            await foreach (string json in _settingsSaveChannel.Reader.ReadAllAsync())
+            {
+                try { _settingsStore.SaveRawJson(json); } catch { }
+            }
+        }
+        catch
+        {
+            // Channel completed during teardown
+        }
+    }
+
+    private async Task RunAutoCopyWorkerAsync()
+    {
+        try
+        {
+            await foreach (string text in _autoCopyChannel.Reader.ReadAllAsync())
+            {
+                if (_disposed)
+                    break;
+
+                bool ok = false;
+                try { ok = _clipboardService.TryUpdateLiveClipboard(text); } catch { }
+                if (ok && !_disposed)
+                {
+                    _ = _dispatcherQueue.TryEnqueue(() =>
+                    {
+                        if (IsAutoCopyEnabled)
+                            AutoCopyStatusText = "Auto-Copy synced";
+                    });
+                }
+            }
+        }
+        catch
+        {
+            // Channel completed during teardown
+        }
     }
 
     public void DisposeSync(int timeoutMs = 900)
@@ -1456,6 +1604,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _meterTimer.Stop();
         _autoCopyTimer.Stop();
         _toastTimer.Stop();
+
+        _controlChannel.Writer.TryComplete();
+        _settingsSaveChannel.Writer.TryComplete();
+        _autoCopyChannel.Writer.TryComplete();
 
         try { _modelLoadCts?.Cancel(); } catch { }
         try { _downloadCts?.Cancel(); } catch { }
