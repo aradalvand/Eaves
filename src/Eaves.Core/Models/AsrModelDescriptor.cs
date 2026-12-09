@@ -1,0 +1,92 @@
+namespace Eaves.Core.Models;
+
+public enum AsrModelArchitecture
+{
+    // True chunk-by-chunk OnlineRecognizer models
+    NemoCtc,
+    Transducer,
+
+    // Silero-VAD + Rolling Bidirectional OfflineRecognizer models (maximum accuracy!)
+    OfflineNemoTransducer,
+    OfflineMoonshine,
+    OfflineWhisper
+}
+
+public static class AsrModelArchitectureExtensions
+{
+    public static bool UsesOfflineVadEngine(this AsrModelArchitecture arch) =>
+        arch is AsrModelArchitecture.OfflineNemoTransducer
+            or AsrModelArchitecture.OfflineMoonshine
+            or AsrModelArchitecture.OfflineWhisper;
+}
+
+public sealed record AsrModelDescriptor(
+    string Id,
+    string DisplayName,
+    string Tagline,
+    string Description,
+    AsrModelArchitecture Architecture,
+    string ArchiveFolderName,
+    string DownloadUrl,
+    long ApproximateDownloadBytes,
+    string LatencyBadge,
+    bool HasNativePunctuationAndCasing,
+    int FeatureDim = 80,
+    string TokensFile = "tokens.txt",
+    string? CtcModelFile = null,
+    string? EncoderFile = null,
+    string? DecoderFile = null,
+    string? JoinerFile = null,
+    string? MoonshinePreprocessorFile = null,
+    string? MoonshineUncachedDecoderFile = null,
+    string? MoonshineCachedDecoderFile = null,
+    string ModelType = "",
+    int LookaheadMs = 160)
+{
+    public string FormattedSize => ApproximateDownloadBytes >= 1024 * 1024 * 1024
+        ? $"{ApproximateDownloadBytes / (1024.0 * 1024.0 * 1024.0):F2} GB"
+        : $"{ApproximateDownloadBytes / (1024.0 * 1024.0):F0} MB";
+}
+
+public sealed record AsrModelFiles(
+    string DisplayName,
+    AsrModelArchitecture Architecture,
+    string DirectoryPath,
+    string TokensPath,
+    bool HasNativePunctuationAndCasing,
+    int FeatureDim = 80,
+    string? CtcModelPath = null,
+    string? EncoderPath = null,
+    string? DecoderPath = null,
+    string? JoinerPath = null,
+    string? MoonshinePreprocessorPath = null,
+    string? MoonshineUncachedDecoderPath = null,
+    string? MoonshineCachedDecoderPath = null,
+    string? SileroVadPath = null,
+    string ModelType = "",
+    int LookaheadMs = 160)
+{
+    public bool AllRequiredFilesExist()
+    {
+        if (!File.Exists(TokensPath))
+            return false;
+
+        return Architecture switch
+        {
+            AsrModelArchitecture.NemoCtc => !string.IsNullOrEmpty(CtcModelPath) && File.Exists(CtcModelPath),
+            AsrModelArchitecture.Transducer or AsrModelArchitecture.OfflineNemoTransducer =>
+                !string.IsNullOrEmpty(EncoderPath) && File.Exists(EncoderPath) &&
+                !string.IsNullOrEmpty(DecoderPath) && File.Exists(DecoderPath) &&
+                !string.IsNullOrEmpty(JoinerPath) && File.Exists(JoinerPath),
+            AsrModelArchitecture.OfflineMoonshine =>
+                !string.IsNullOrEmpty(MoonshinePreprocessorPath) && File.Exists(MoonshinePreprocessorPath) &&
+                !string.IsNullOrEmpty(EncoderPath) && File.Exists(EncoderPath) &&
+                !string.IsNullOrEmpty(MoonshineUncachedDecoderPath) && File.Exists(MoonshineUncachedDecoderPath) &&
+                !string.IsNullOrEmpty(MoonshineCachedDecoderPath) && File.Exists(MoonshineCachedDecoderPath),
+            AsrModelArchitecture.OfflineWhisper =>
+                !string.IsNullOrEmpty(EncoderPath) && File.Exists(EncoderPath) &&
+                !string.IsNullOrEmpty(DecoderPath) && File.Exists(DecoderPath),
+            _ => false
+        };
+    }
+}

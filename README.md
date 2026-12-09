@@ -1,6 +1,8 @@
-# ThirdEar
+# Eaves
 
-**ThirdEar** is a tiny, ultra-fast Windows 11 live captioning application built with **NativeAOT WinUI 3** (`Microsoft.WindowsAppSDK.WinUI` 2.7.2), **C#**, pure **`[GeneratedComInterface]` WASAPI**, and **Sherpa-ONNX 2.0.4** — launching in **< 200 ms** with zero `.NET` runtime DLLs required.
+> **Your third ear.**
+
+**Eaves** is a tiny, ultra-fast Windows 11 live captioning application built with **NativeAOT WinUI 3** (`Microsoft.WindowsAppSDK.WinUI` 2.7.2), **C#**, pure **`[GeneratedComInterface]` WASAPI**, and **Sherpa-ONNX 2.0.4** — launching in **< 200 ms** with zero `.NET` runtime DLLs required.
 
 Think of it as Windows Live Captions with two major upgrades:
 1. **Dual real-time transcription** — listens to **both** your Windows output audio (WASAPI Loopback) **and** your Microphone input stream simultaneously, tagging each caption (`SYS` / `S1` / `S2` / `YOU`) with independent live level meters.
@@ -51,12 +53,12 @@ Think of it as Windows Live Captions with two major upgrades:
 | `Ctrl+Alt+S` | Toggle System Audio (loopback) capture |
 | `Ctrl+Alt+P` | Pause / Resume transcription |
 | `Ctrl+Alt+X` | Clear transcript |
-| `Ctrl+Alt+H` | Show / Hide ThirdEar overlay |
+| `Ctrl+Alt+H` | Show / Hide Eaves overlay |
 | `Ctrl+Alt+O` | **Toggle Auto-Copy Mode** (live `Ctrl+V`, no `Win+V` clutter) |
 
 *All global shortcuts can be customized or disabled in **Settings → Shortcuts & Copy**.*
 
-### In-Window Quick Shortcuts (when ThirdEar is focused)
+### In-Window Quick Shortcuts (when Eaves is focused)
 
 | Shortcut | Action |
 | :--- | :--- |
@@ -78,12 +80,12 @@ Think of it as Windows Live Captions with two major upgrades:
 
 ### Publish NativeAOT WinUI 3 (`win-x64`)
 ```powershell
-dotnet publish src/ThirdEar.App/ThirdEar.App.csproj -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -o publish/win-x64
+dotnet publish src/Eaves.App/Eaves.App.csproj -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true -o publish/win-x64
 ```
 
 ### Run Core Unit & Integration Tests
 ```bash
-dotnet test tests/ThirdEar.Tests/ThirdEar.Tests.csproj -c Release
+dotnet test tests/Eaves.Tests/Eaves.Tests.csproj -c Release
 ```
 
 ---
@@ -91,15 +93,15 @@ dotnet test tests/ThirdEar.Tests/ThirdEar.Tests.csproj -c Release
 ## Project Layout
 
 ```text
-ThirdEar.slnx
+Eaves.slnx
 ├── Directory.Build.props
 ├── .agents/                    # Agentic instructions & skills library for this codebase
 ├── src/
-│   ├── ThirdEar.Core/          # Cross-platform engine (AudioResampler, SpeechGainNormalizer,
+│   ├── Eaves.Core/          # Cross-platform engine (AudioResampler, SpeechGainNormalizer,
 │   │                           # SherpaStreamingEngine, DualTranscriptionCoordinator, ModelManager,
 │   │                           # SherpaSpeakerIdentifier, TranscriptStore, SettingsStore)
-│   └── ThirdEar.App/           # NativeAOT WinUI 3 UI, [GeneratedComInterface] WASAPI capture,
+│   └── Eaves.App/           # NativeAOT WinUI 3 UI, [GeneratedComInterface] WASAPI capture,
 │                               # Acrylic/Mica backdrops, Win32 global hotkeys, clipboard & tray icon
 └── tests/
-    └── ThirdEar.Tests/         # xUnit unit & live Sherpa-ONNX streaming integration tests
+    └── Eaves.Tests/         # xUnit unit & live Sherpa-ONNX streaming integration tests
 ```

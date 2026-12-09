@@ -1,13 +1,13 @@
 ---
 name: wasapi-and-asr-pipeline
-description: Deep technical reference for ThirdEar's NativeAOT [GeneratedComInterface] WASAPI engine, AudioResampler/SpeechGainNormalizer DSP, Sherpa-ONNX 2.0.4 Nemotron/Parakeet ASR tuning, and WeSpeaker voice distinction. Load before touching Audio/, Speakers/, or Transcription/.
+description: Deep technical reference for Eaves's NativeAOT [GeneratedComInterface] WASAPI engine, AudioResampler/SpeechGainNormalizer DSP, Sherpa-ONNX 2.0.4 Nemotron/Parakeet ASR tuning, and WeSpeaker voice distinction. Load before touching Audio/, Speakers/, or Transcription/.
 ---
 
 # WASAPI Capture, Audio DSP & Sherpa-ONNX ASR Pipeline
 
 ## 1. Pure NativeAOT WASAPI (`WasapiComInterop.cs`, `WasapiCaptureSource.cs`, `WasapiDeviceProvider.cs`)
 
-NAudio was completely removed because its legacy `[ComImport]` wrappers fail under NativeAOT. ThirdEar calls Windows CoreAudio directly via `.NET 9` `[GeneratedComInterface]` + `[GeneratedComClass]` + `StrategyBasedComWrappers`:
+NAudio was completely removed because its legacy `[ComImport]` wrappers fail under NativeAOT. Eaves calls Windows CoreAudio directly via `.NET 9` `[GeneratedComInterface]` + `[GeneratedComClass]` + `StrategyBasedComWrappers`:
 
 - **COM Lifetime Pattern:** Every raw `IntPtr` returned by `CoCreateInstance`, `Activate`, `GetService`, `GetDefaultAudioEndpoint`, `GetDevice`, `EnumAudioEndpoints`, `Item`, or `OpenPropertyStore` is wrapped via `WasapiNative.WrapUnique<T>(rawPtr)`:
   1. `Wrappers.GetOrCreateObjectForComInstance(rawPtr, CreateObjectFlags.UniqueInstance)` (`AddRef` → refcount 2)
@@ -21,7 +21,7 @@ NAudio was completely removed because its legacy `[ComImport]` wrappers fail und
   - **System Loopback (`AudioSourceKind.System`):** **NEVER** pass `AUDCLNT_STREAMFLAGS_EVENTCALLBACK` with `AUDCLNT_STREAMFLAGS_LOOPBACK`! Windows returns `S_OK` on `Initialize()` yet **never pulses** the event handle on shared render loopback, causing wait timeouts and massive audio drops. Always request a 200 ms shared buffer and drain via a Windows High-Resolution Waitable Timer (`CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`) at `clamp(actualBufferMs / 4, 4, 8)` ms cadence.
   - **Microphone (`AudioSourceKind.Microphone`):** Use 200 ms shared buffer + `EventCallback` + 15 ms safety timeout (instant hardware wake + zero drops on virtual mics like NVIDIA Broadcast / Voicemeeter / Bluetooth), falling back to HiResTimer if `Initialize` rejects `EventCallback`.
   - **Capture thread:** Calls `WasapiNative.EnsureComInitialized()`, boosts scheduling with `AvSetMmThreadCharacteristicsW("Pro Audio", ...)`, reads zero-copy `ReadOnlySpan<byte>` over `IAudioCaptureClient.GetBuffer`, always calls `ReleaseBuffer` in `finally`, and flushes any trailing partial `< 80 ms` batch on `StopCore()` so final syllables aren't clipped.
-  - **Diagnostics:** Start/stop/error lines log to `%LOCALAPPDATA%\ThirdEar\audio-diag.log` (capped at 128 KB).
+  - **Diagnostics:** Start/stop/error lines log to `%LOCALAPPDATA%\Eaves\audio-diag.log` (capped at 128 KB).
 
 ---
 

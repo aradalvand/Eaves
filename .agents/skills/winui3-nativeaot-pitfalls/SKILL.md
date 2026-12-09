@@ -1,11 +1,11 @@
 ---
 name: winui3-nativeaot-pitfalls
-description: Battle-tested WinUI 3 + CsWinRT + NativeAOT pitfalls and working patterns specific to ThirdEar. Load before modifying XAML, ViewModels, Windows, styles, or csproj packaging.
+description: Battle-tested WinUI 3 + CsWinRT + NativeAOT pitfalls and working patterns specific to Eaves. Load before modifying XAML, ViewModels, Windows, styles, or csproj packaging.
 ---
 
 # WinUI 3 + CsWinRT NativeAOT Pitfalls & Patterns
 
-Every rule below corresponds to a real bug we hit and solved while migrating ThirdEar to NativeAOT WinUI 3 (`Microsoft.WindowsAppSDK.WinUI` 2.7.2).
+Every rule below corresponds to a real bug we hit and solved while migrating Eaves to NativeAOT WinUI 3 (`Microsoft.WindowsAppSDK.WinUI` 2.7.2).
 
 ## 1. Never Downcast `AppWindow.Presenter is OverlappedPresenter`
 - **Bug:** Under `<PublishAot>true</PublishAot>`, CsWinRT trims runtime `GetRuntimeClassName` → `Type.GetType` reflection. `AppWindow.Presenter` returns base `AppWindowPresenter`, so `AppWindow.Presenter is OverlappedPresenter` silently evaluates to **`false`**, skipping `SetBorderAndTitleBar`, `IsAlwaysOnTop`, `IsMaximizable`, and `State`.
@@ -20,8 +20,8 @@ Every rule below corresponds to a real bug we hit and solved while migrating Thi
 - **Fix:** Use compiled `<ComboBox.ItemTemplate><DataTemplate x:DataType="...">` with `{x:Bind}` AND bind `SelectedIndex="{x:Bind ..., Mode=TwoWay}"` (`int <-> int`, zero boxing).
 
 ## 4. Keep `<EnableMsixTooling>true</EnableMsixTooling>` Even When Unpackaged
-- **Bug:** With `<WindowsPackageType>None</WindowsPackageType>` alone, `dotnet publish` omits `ThirdEar.pri` and all `.xbf` files, causing startup failure.
-- **Fix:** Always keep `<EnableMsixTooling>true</EnableMsixTooling>` alongside `<WindowsPackageType>None</WindowsPackageType>` and `<WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>` so `ThirdEar.pri` embeds `App.xbf`, `Styles.xbf`, `MainWindow.xbf`, and `SettingsWindow.xbf`.
+- **Bug:** With `<WindowsPackageType>None</WindowsPackageType>` alone, `dotnet publish` omits `Eaves.pri` and all `.xbf` files, causing startup failure.
+- **Fix:** Always keep `<EnableMsixTooling>true</EnableMsixTooling>` alongside `<WindowsPackageType>None</WindowsPackageType>` and `<WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>` so `Eaves.pri` embeds `App.xbf`, `Styles.xbf`, `MainWindow.xbf`, and `SettingsWindow.xbf`.
 - **Also:** Do **not** add an explicit `Microsoft.Windows.SDK.BuildTools` package reference — `Microsoft.WindowsAppSDK.WinUI 2.7.2` pulls `10.0.26100.4654` automatically (an older pin causes `NU1605`).
 
 ## 5. Never Use `Converter={StaticResource ...}` Inside `{x:Bind}` Directly on a `Window`
@@ -34,7 +34,7 @@ Every rule below corresponds to a real bug we hit and solved while migrating Thi
 
 ## 7. XAML & Styling Nuances in WinUI 3
 - **`Styles.xaml` order:** `<ResourceDictionary.ThemeDictionaries>` (`Default`, `Dark`, `Light`) MUST appear **before** any direct items in `<ResourceDictionary>` (`WMC0035`).
-- **`{ThemeResource}` only:** Never use WPF `{DynamicResource}`. Never assign a `SolidColorBrush` looked up from `Application.Current.Resources` to a `Grid.Background` in code-behind when switching Dark/Light — it breaks `{ThemeResource}` re-evaluation. Instead, toggle `Visibility` of `SolidBackdropLayer` (`Background="{ThemeResource TeSurfaceSolidBrush}"`) over `RootSurface` (`Background="{ThemeResource TeSurfaceAcrylicOverlayBrush}"`).
+- **`{ThemeResource}` only:** Never use WPF `{DynamicResource}`. Never assign a `SolidColorBrush` looked up from `Application.Current.Resources` to a `Grid.Background` in code-behind when switching Dark/Light — it breaks `{ThemeResource}` re-evaluation. Instead, toggle `Visibility` of `SolidBackdropLayer` (`Background="{ThemeResource EvSurfaceSolidBrush}"`) over `RootSurface` (`Background="{ThemeResource EvSurfaceAcrylicOverlayBrush}"`).
 - **Never bind `Foreground` to `null`:** Setting `TextBlock.Foreground = null` in WinUI 3 makes text invisible rather than inheriting. Toggle visibility between two themed `TextBlock`s instead (e.g. `PauseNotActiveVisibility` / `PauseActiveVisibility`, `VoiceOffVisibility` / `VoiceOnVisibility`).
 - **Icon font isolation:** Keep `FontFamily="{StaticResource FluentTextFont}"` on icon `Button`/`ToggleButton`s and set `FontFamily="{StaticResource FluentIconFont}"` only on the template's inner `ContentPresenter` so `ToolTipService.ToolTip` and `MenuFlyout` never render icon gibberish.
 - **`RichTextBlock` for `InlineUIContainer`:** WinUI 3 `TextBlock` does **not** support `InlineUIContainer`; use `RichTextBlock` (`IsTextSelectionEnabled="False"`) with `<Paragraph>` for inline custom visual markers like the copy-bookmark ribbon.

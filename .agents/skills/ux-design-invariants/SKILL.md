@@ -1,15 +1,15 @@
 ---
 name: ux-design-invariants
-description: User-validated UI/UX, shortcut, copy-checkpoint, and layout invariants for ThirdEar. Load before making any visual, interaction, or workflow change to avoid regressing user preferences.
+description: User-validated UI/UX, shortcut, copy-checkpoint, and layout invariants for Eaves. Load before making any visual, interaction, or workflow change to avoid regressing user preferences.
 ---
 
-# ThirdEar UI/UX Design Invariants
+# Eaves UI/UX Design Invariants
 
 Every item below reflects an explicit user preference established during iterative design. Preserve these unless the user explicitly asks to change them:
 
 ## 1. Window Chrome & Dragging
-- **Native Windows 11 Title Bar (`MainWindow`):** Keep the genuine Windows 11 upper title bar (`hasBorder: true, hasTitleBar: true`, `IsMinimizable = true`, `IsMaximizable = true`, `AppWindow.TitleBar.PreferredTheme` synced to Dark/Light/System) showing our `.ico` app icon + `"ThirdEar"` on the left and native Windows Minimize / Maximize / Close on the right.
-- **No Duplicate Chrome in Toolbar:** Do **not** put an app icon, `"ThirdEar"` title text, Minimize button, or Close button inside the controls toolbar below the native title bar. Keep only the tiny live status dot (`7×7` green/amber/slate) next to the `SYS` / `MIC` toggle pills.
+- **Native Windows 11 Title Bar (`MainWindow`):** Keep the genuine Windows 11 upper title bar (`hasBorder: true, hasTitleBar: true`, `IsMinimizable = true`, `IsMaximizable = true`, `AppWindow.TitleBar.PreferredTheme` synced to Dark/Light/System) showing our `.ico` app icon + `"Eaves"` on the left and native Windows Minimize / Maximize / Close on the right.
+- **No Duplicate Chrome in Toolbar:** Do **not** put an app icon, `"Eaves"` title text, Minimize button, or Close button inside the controls toolbar below the native title bar. Keep only the tiny live status dot (`7×7` green/amber/slate) next to the `SYS` / `MIC` toggle pills.
 - **Whole Window Draggable:** Users can drag `MainWindow` from the native title bar **and** anywhere on the toolbar, empty caption body, status bar, or caption rows (caption rows trigger window drag after 6px pointer movement while suppressing click-to-copy; stationary clicks copy the line).
 - **Never Close on `Escape`:** Pressing `Esc` in `MainWindow` must never close or hide the window. (In `SettingsWindow`, `Esc` only cancels active hotkey capture.)
 - **Settings Above MainWindow:** `SettingsWindow` is Win32-owned by `MainWindow` (`GWLP_HWNDPARENT`), mirrors `IsAlwaysOnTop`, and calls `BringToFront()` so it never opens beneath the pinned overlay.

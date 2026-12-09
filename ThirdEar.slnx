@@ -1,9 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/ThirdEar.Core/ThirdEar.Core.csproj" />
-    <Project Path="src/ThirdEar.App/ThirdEar.App.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/ThirdEar.Tests/ThirdEar.Tests.csproj" />
-  </Folder>
-</Solution>

@@ -1,0 +1,709 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:conv="using:Eaves.App.Converters">
+
+    <!-- Native WinUI 3 Theme Dictionaries (must precede ResourceDictionary items in XAML) -->
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Default">
+            <SolidColorBrush x:Key="EvSurfaceSolidBrush" Color="#FA14161B" />
+            <SolidColorBrush x:Key="EvSurfaceAcrylicOverlayBrush" Color="#3A12151B" />
+            <SolidColorBrush x:Key="EvHeaderBrush" Color="#44000000" />
+            <SolidColorBrush x:Key="EvCardBrush" Color="#18FFFFFF" />
+            <SolidColorBrush x:Key="EvSubtleBorderBrush" Color="#26FFFFFF" />
+            <SolidColorBrush x:Key="EvHoverBrush" Color="#1EFFFFFF" />
+            <SolidColorBrush x:Key="EvPressedBrush" Color="#30FFFFFF" />
+            <SolidColorBrush x:Key="EvPrimaryTextBrush" Color="#F5F7FA" />
+            <SolidColorBrush x:Key="EvSecondaryTextBrush" Color="#A6B0C2" />
+            <SolidColorBrush x:Key="EvAccentBrush" Color="#38BDF8" />
+            <SolidColorBrush x:Key="EvAccentHoverBrush" Color="#56CCF9" />
+            <SolidColorBrush x:Key="EvAccentTextBrush" Color="#0A1924" />
+            <SolidColorBrush x:Key="EvMicAccentBrush" Color="#34D399" />
+            <SolidColorBrush x:Key="EvToastBgBrush" Color="#EE1A202C" />
+            <SolidColorBrush x:Key="EvToastBorderBrush" Color="#4438BDF8" />
+            <SolidColorBrush x:Key="EvCheckpointTextBrush" Color="#7DD3FC" />
+            <SolidColorBrush x:Key="EvCheckpointLineBrush" Color="#5538BDF8" />
+            <SolidColorBrush x:Key="EvCheckpointPillBgBrush" Color="#2238BDF8" />
+            <SolidColorBrush x:Key="EvVoiceActiveTextBrush" Color="#DDD6FE" />
+            <SolidColorBrush x:Key="EvDangerBrush" Color="#F87171" />
+            <SolidColorBrush x:Key="EvPillBgBrush" Color="#1FFFFFFF" />
+            <SolidColorBrush x:Key="EvSourcePillOffBgBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="EvSourcePillOnBgBrush" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="EvSourcePillOnBorderBrush" Color="#48FFFFFF" />
+            <SolidColorBrush x:Key="EvMeterTrackBrush" Color="#26FFFFFF" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="EvSurfaceSolidBrush" Color="#FA14161B" />
+            <SolidColorBrush x:Key="EvSurfaceAcrylicOverlayBrush" Color="#3A12151B" />
+            <SolidColorBrush x:Key="EvHeaderBrush" Color="#44000000" />
+            <SolidColorBrush x:Key="EvCardBrush" Color="#18FFFFFF" />
+            <SolidColorBrush x:Key="EvSubtleBorderBrush" Color="#26FFFFFF" />
+            <SolidColorBrush x:Key="EvHoverBrush" Color="#1EFFFFFF" />
+            <SolidColorBrush x:Key="EvPressedBrush" Color="#30FFFFFF" />
+            <SolidColorBrush x:Key="EvPrimaryTextBrush" Color="#F5F7FA" />
+            <SolidColorBrush x:Key="EvSecondaryTextBrush" Color="#A6B0C2" />
+            <SolidColorBrush x:Key="EvAccentBrush" Color="#38BDF8" />
+            <SolidColorBrush x:Key="EvAccentHoverBrush" Color="#56CCF9" />
+            <SolidColorBrush x:Key="EvAccentTextBrush" Color="#0A1924" />
+            <SolidColorBrush x:Key="EvMicAccentBrush" Color="#34D399" />
+            <SolidColorBrush x:Key="EvToastBgBrush" Color="#EE1A202C" />
+            <SolidColorBrush x:Key="EvToastBorderBrush" Color="#4438BDF8" />
+            <SolidColorBrush x:Key="EvCheckpointTextBrush" Color="#7DD3FC" />
+            <SolidColorBrush x:Key="EvCheckpointLineBrush" Color="#5538BDF8" />
+            <SolidColorBrush x:Key="EvCheckpointPillBgBrush" Color="#2238BDF8" />
+            <SolidColorBrush x:Key="EvVoiceActiveTextBrush" Color="#DDD6FE" />
+            <SolidColorBrush x:Key="EvDangerBrush" Color="#F87171" />
+            <SolidColorBrush x:Key="EvPillBgBrush" Color="#1FFFFFFF" />
+            <SolidColorBrush x:Key="EvSourcePillOffBgBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="EvSourcePillOnBgBrush" Color="#24FFFFFF" />
+            <SolidColorBrush x:Key="EvSourcePillOnBorderBrush" Color="#48FFFFFF" />
+            <SolidColorBrush x:Key="EvMeterTrackBrush" Color="#26FFFFFF" />
+        </ResourceDictionary>
+
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="EvSurfaceSolidBrush" Color="#FAF6F8FC" />
+            <SolidColorBrush x:Key="EvSurfaceAcrylicOverlayBrush" Color="#34F6F8FC" />
+            <SolidColorBrush x:Key="EvHeaderBrush" Color="#14000000" />
+            <SolidColorBrush x:Key="EvCardBrush" Color="#10000000" />
+            <SolidColorBrush x:Key="EvSubtleBorderBrush" Color="#22000000" />
+            <SolidColorBrush x:Key="EvHoverBrush" Color="#14000000" />
+            <SolidColorBrush x:Key="EvPressedBrush" Color="#22000000" />
+            <SolidColorBrush x:Key="EvPrimaryTextBrush" Color="#141820" />
+            <SolidColorBrush x:Key="EvSecondaryTextBrush" Color="#5C6676" />
+            <SolidColorBrush x:Key="EvAccentBrush" Color="#0284C7" />
+            <SolidColorBrush x:Key="EvAccentHoverBrush" Color="#0369A1" />
+            <SolidColorBrush x:Key="EvAccentTextBrush" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="EvMicAccentBrush" Color="#059669" />
+            <SolidColorBrush x:Key="EvToastBgBrush" Color="#EE1C222E" />
+            <SolidColorBrush x:Key="EvToastBorderBrush" Color="#440284C7" />
+            <SolidColorBrush x:Key="EvCheckpointTextBrush" Color="#0284C7" />
+            <SolidColorBrush x:Key="EvCheckpointLineBrush" Color="#660284C7" />
+            <SolidColorBrush x:Key="EvCheckpointPillBgBrush" Color="#180284C7" />
+            <SolidColorBrush x:Key="EvVoiceActiveTextBrush" Color="#6D28D9" />
+            <SolidColorBrush x:Key="EvDangerBrush" Color="#DC2626" />
+            <SolidColorBrush x:Key="EvPillBgBrush" Color="#12000000" />
+            <SolidColorBrush x:Key="EvSourcePillOffBgBrush" Color="#0E000000" />
+            <SolidColorBrush x:Key="EvSourcePillOnBgBrush" Color="#1C000000" />
+            <SolidColorBrush x:Key="EvSourcePillOnBorderBrush" Color="#38000000" />
+            <SolidColorBrush x:Key="EvMeterTrackBrush" Color="#20000000" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!-- Converters -->
+    <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+    <conv:StringNotEmptyToVisibilityConverter x:Key="StrToVis" />
+    <conv:AudioLevelToWidthConverter x:Key="LevelToWidth" MaxWidth="22" />
+    <conv:NullableBoolToBoolConverter x:Key="NullableBool" />
+
+    <!-- Fonts -->
+    <FontFamily x:Key="FluentIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+    <FontFamily x:Key="FluentTextFont">Segoe UI Variable Text, Segoe UI</FontFamily>
+
+    <!-- Compact WinUI Header Icon Button (keeps FluentTextFont on Button so ToolTips & Flyouts never render icon glyphs) -->
+    <Style x:Key="FluentIconButtonStyle" TargetType="Button">
+        <Setter Property="Width" Value="28" />
+        <Setter Property="Height" Value="26" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="1,0,0,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource EvSecondaryTextBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AllowFocusOnInteraction" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="5">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvHoverBrush}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvPressedBrush}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Opacity" Value="0.4" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          FontFamily="{StaticResource FluentIconFont}"
+                                          FontSize="12"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Close Button with subtle red hover -->
+    <Style x:Key="FluentCloseButtonStyle" TargetType="Button" BasedOn="{StaticResource FluentIconButtonStyle}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="5">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#CCDC2626" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="#FFFFFF" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#EEDB2626" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="#FFFFFF" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          FontFamily="{StaticResource FluentIconFont}"
+                                          FontSize="12"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Compact WinUI Toggle Icon Button -->
+    <Style x:Key="FluentIconToggleStyle" TargetType="ToggleButton">
+        <Setter Property="Width" Value="28" />
+        <Setter Property="Height" Value="26" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="1,0,0,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource EvSecondaryTextBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AllowFocusOnInteraction" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="5">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvHoverBrush}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvPressedBrush}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Opacity" Value="0.4" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#2A38BDF8" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvAccentBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#3C38BDF8" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvAccentBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#4C38BDF8" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvAccentBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedDisabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#2A38BDF8" />
+                                        <Setter Target="Bd.Opacity" Value="0.4" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          FontFamily="{StaticResource FluentIconFont}"
+                                          FontSize="12"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Primary Accent Action Button -->
+    <Style x:Key="FluentAccentButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource EvAccentBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource EvAccentTextBrush}" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="5"
+                            Padding="{TemplateBinding Padding}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvAccentHoverBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Opacity" Value="0.88" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Opacity" Value="0.45" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Full-Height Flush WinUI Status-Bar Segment Button -->
+    <Style x:Key="StatusBarChipButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource EvSecondaryTextBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource EvSubtleBorderBrush}" />
+        <Setter Property="BorderThickness" Value="0,0,1,0" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AllowFocusOnInteraction" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvHoverBrush}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvPressedBrush}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Subtle Pill Button (Clear, Cancel, etc.) -->
+    <Style x:Key="FluentPillButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource EvPillBgBrush}" />
+        <Setter Property="Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource EvSubtleBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AllowFocusOnInteraction" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="5"
+                            Padding="{TemplateBinding Padding}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#3038BDF8" />
+                                        <Setter Target="Bd.BorderBrush" Value="#6638BDF8" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#4438BDF8" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Segmented Split-Pill Segments (for unified Copy | Auto | ▾ control) -->
+    <Style x:Key="CopyGroupLeftButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AllowFocusOnInteraction" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="4,0,0,4"
+                            Padding="{TemplateBinding Padding}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#3038BDF8" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#4838BDF8" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="CopyGroupAutoToggleStyle" TargetType="ToggleButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource EvSecondaryTextBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AllowFocusOnInteraction" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            Padding="{TemplateBinding Padding}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#2A38BDF8" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#4038BDF8" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#3A38BDF8" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvCheckpointTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#4E38BDF8" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="#5C38BDF8" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="CopyGroupChevronButtonStyle" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource EvSecondaryTextBrush}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Width" Value="21" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Stretch" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AllowFocusOnInteraction" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="0,4,4,0">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvHoverBrush}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvPressedBrush}" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Audio Source Toggle Pill (System / Mic) -->
+    <Style x:Key="AudioSourceTogglePillStyle" TargetType="ToggleButton">
+        <Setter Property="Height" Value="24" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="7,0" />
+        <Setter Property="Background" Value="{ThemeResource EvSourcePillOffBgBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource EvSubtleBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{ThemeResource EvSecondaryTextBrush}" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AllowFocusOnInteraction" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="12"
+                            Padding="{TemplateBinding Padding}"
+                            Opacity="0.52">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvHoverBrush}" />
+                                        <Setter Target="Bd.Opacity" Value="1.0" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvPressedBrush}" />
+                                        <Setter Target="Bd.Opacity" Value="1.0" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvSourcePillOnBgBrush}" />
+                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource EvSourcePillOnBorderBrush}" />
+                                        <Setter Target="Bd.Opacity" Value="1.0" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvHoverBrush}" />
+                                        <Setter Target="Bd.BorderBrush" Value="{ThemeResource EvSourcePillOnBorderBrush}" />
+                                        <Setter Target="Bd.Opacity" Value="1.0" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="CheckedPressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Bd.Background" Value="{ThemeResource EvPressedBrush}" />
+                                        <Setter Target="Bd.Opacity" Value="1.0" />
+                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource EvPrimaryTextBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          VerticalAlignment="Center"
+                                          HorizontalAlignment="Center" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Click-to-Copy Caption Row Button -->
+    <Style x:Key="CaptionRowButtonStyle" TargetType="Button">
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="AllowFocusOnInteraction" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="RowBd"
+                            Background="{TemplateBinding Background}"
+                            CornerRadius="6"
+                            Padding="{TemplateBinding Padding}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="RowBd.Background" Value="{ThemeResource EvHoverBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="RowBd.Background" Value="{ThemeResource EvPressedBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <ContentPresenter x:Name="ContentPresenter"
+                                          Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          HorizontalAlignment="Stretch" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

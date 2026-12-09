@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Eaves.Core/Eaves.Core.csproj" />
+    <Project Path="src/Eaves.App/Eaves.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Eaves.Tests/Eaves.Tests.csproj" />
+  </Folder>
+</Solution>

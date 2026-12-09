@@ -5,8 +5,8 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Version>1.0.0</Version>
-    <Product>ThirdEar</Product>
-    <Company>ThirdEar</Company>
-    <Description>Ultra-fast real-time Windows live captions for both system audio and microphone with instant copy shortcuts.</Description>
+    <Product>Eaves</Product>
+    <Company>Eaves</Company>
+    <Description>Eaves — Your third ear. Ultra-fast real-time Windows live captions for both system audio and microphone with instant copy shortcuts.</Description>
   </PropertyGroup>
 </Project>
