@@ -83,7 +83,7 @@
                         </StackPanel>
                     </ToggleButton>
 
-                    <!-- Microphone (Input Audio) Toggle Pill + Live Meter -->
+                    <!-- Microphone (Input Audio) Toggle Pill + Live Meter / Idle-Gate Indicator -->
                     <ToggleButton IsChecked="{x:Bind ViewModel.IsMicEnabled, Mode=TwoWay}"
                                   Style="{StaticResource AudioSourceTogglePillStyle}"
                                   ToolTipService.ToolTip="{x:Bind ViewModel.MicToggleToolTip, Mode=OneWay}">
@@ -91,7 +91,7 @@
                             <TextBlock Text="&#xE720;"
                                        FontFamily="{StaticResource FluentIconFont}"
                                        FontSize="11"
-                                       Foreground="#34D399"
+                                       Foreground="{x:Bind ViewModel.MicAccentBrush, Mode=OneWay}"
                                        VerticalAlignment="Center"
                                        Margin="0,0,4,0" />
                             <TextBlock Text="MIC"
@@ -99,17 +99,27 @@
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center"
                                        Margin="0,0,5,0" />
-                            <Border Width="22"
-                                    Height="4"
-                                    CornerRadius="2"
-                                    Background="{ThemeResource EvMeterTrackBrush}"
-                                    VerticalAlignment="Center">
-                                <Border HorizontalAlignment="Left"
+                            <Grid Width="24" VerticalAlignment="Center">
+                                <Border Width="24"
                                         Height="4"
                                         CornerRadius="2"
-                                        Background="#34D399"
-                                        Width="{x:Bind ViewModel.MicLevelWidth, Mode=OneWay}" />
-                            </Border>
+                                        Background="{ThemeResource EvMeterTrackBrush}"
+                                        VerticalAlignment="Center"
+                                        Visibility="{x:Bind ViewModel.MicMeterVisibility, Mode=OneWay}">
+                                    <Border HorizontalAlignment="Left"
+                                            Height="4"
+                                            CornerRadius="2"
+                                            Background="#34D399"
+                                            Width="{x:Bind ViewModel.MicLevelWidth, Mode=OneWay}" />
+                                </Border>
+                                <TextBlock Text="IDLE"
+                                           FontSize="8.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#94A3B8"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           Visibility="{x:Bind ViewModel.MicIdleBadgeVisibility, Mode=OneWay}" />
+                            </Grid>
                         </StackPanel>
                     </ToggleButton>
                 </StackPanel>

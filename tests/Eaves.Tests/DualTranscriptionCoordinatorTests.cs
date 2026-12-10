@@ -374,12 +374,14 @@ public sealed class DualTranscriptionCoordinatorTests
         int callsDuringRoomHum = engine.ProcessAudioCallCount;
         // Must adapt onto steady room hum and stop burning GPU/CPU well before 80 chunks!
         Assert.True(callsDuringRoomHum < 65, $"Expected adaptive mic idle-gating to skip room hum, got {callsDuringRoomHum}/80 calls");
+        Assert.True(coordinator.IsMicIdleGated);
 
         // Now send 25 more hum chunks — call count must stay completely frozen at 0 additional calls!
         for (int i = 0; i < 25; i++)
             micSrc.EmitChunk(roomHum, rms: 0.003f);
         await Task.Delay(120);
         Assert.Equal(callsDuringRoomHum, engine.ProcessAudioCallCount);
+        Assert.True(coordinator.IsMicIdleGated);
 
         // Soft spoken word (0.012 RMS, just 4x above room hum) must wake immediately with pre-roll!
         var quietSpeech = new float[1280];
@@ -393,6 +395,7 @@ public sealed class DualTranscriptionCoordinatorTests
         var snap = store.GetSnapshot(includePartials: true);
         Assert.Single(snap);
         Assert.Equal("mic", snap[0].Text);
+        Assert.False(coordinator.IsMicIdleGated);
     }
 
     [Fact]

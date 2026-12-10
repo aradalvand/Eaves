@@ -18,7 +18,7 @@ Every item below reflects an explicit user preference established during iterati
 - **Semantic Grouping:** `Copy` and `Auto` belong together inside one unified split pill: **`[ Copy | Auto | ▾ ]`**.
 - **First-Class `Clear` Button:** `Clear` is a text-based pill button (`🗑 Clear`) on the same visual level as `Copy`, not a bare icon button.
 - **Icon Spacing:** Top toolbar icon buttons keep `Margin="1,0,0,0"` (`1px` gap) so two adjacent active/toggled buttons never visually fuse together.
-- **Audio Source Pills:** `SYS` (sky `#38BDF8`) and `MIC` (emerald `#34D399`) toggle pills each show a live 22px audio level bar and dim to `0.52` opacity when muted.
+- **Audio Source Pills:** `SYS` (sky `#38BDF8`) and `MIC` (emerald `#34D399`) toggle pills each show a live level bar (`22px` / `24px`) and dim to `0.52` opacity when muted. When the microphone is adaptively idle-gated (saving GPU/CPU on steady room hum), the `MIC` icon shifts to muted slate `#94A3B8` and its fixed `24px` meter slot swaps cleanly to an `IDLE` micro-label (zero layout shift).
 
 ## 3. Caption Stream & Inline Copy-Bookmark Ribbon
 - **Live vs Final Brightness:** The active, currently-being-transcribed partial line is **full brightness (`Opacity = 1.0`)**; finalized historical lines are slightly softer (`Opacity = 0.80`).

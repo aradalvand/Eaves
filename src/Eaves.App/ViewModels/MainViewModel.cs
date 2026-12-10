@@ -63,6 +63,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     // UI-thread cached brushes for zero-allocation x:Bind visual states
     private readonly SolidColorBrush _slateDotBrush = new(Color.FromArgb(255, 100, 116, 139));
+    private readonly SolidColorBrush _slateIdleBrush = new(Color.FromArgb(255, 148, 163, 184));
     private readonly SolidColorBrush _emeraldDotBrush = new(Color.FromArgb(255, 52, 211, 153));
     private readonly SolidColorBrush _amberDotBrush = new(Color.FromArgb(255, 251, 191, 36));
     private readonly SolidColorBrush _skyDotBrush = new(Color.FromArgb(255, 56, 189, 248));
@@ -206,6 +207,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [NotifyPropertyChangedFor(nameof(MicLevelWidth))]
     public partial float MicAudioLevel { get; set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MicAccentBrush))]
+    [NotifyPropertyChangedFor(nameof(MicMeterVisibility))]
+    [NotifyPropertyChangedFor(nameof(MicIdleBadgeVisibility))]
+    [NotifyPropertyChangedFor(nameof(MicToggleToolTip))]
+    public partial bool IsMicIdleGated { get; set; }
+
     [ObservableProperty] public partial bool IsModelLoaded { get; set; }
     [ObservableProperty] public partial bool IsLoadingModel { get; set; }
     [ObservableProperty] public partial bool NeedsModelDownload { get; set; }
@@ -271,7 +279,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public bool IsActivelyListening => IsModelLoaded && !IsPaused && (IsSystemEnabled || IsMicEnabled);
 
     public double SystemLevelWidth => ComputeMeterWidth(SystemAudioLevel, 22.0);
-    public double MicLevelWidth => ComputeMeterWidth(MicAudioLevel, 22.0);
+    public double MicLevelWidth => ComputeMeterWidth(MicAudioLevel, 24.0);
+
+    public SolidColorBrush MicAccentBrush => IsMicIdleGated ? _slateIdleBrush : _emeraldDotBrush;
+    public Visibility MicMeterVisibility => IsMicIdleGated ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility MicIdleBadgeVisibility => IsMicIdleGated ? Visibility.Visible : Visibility.Collapsed;
 
     public SolidColorBrush StatusDotBrush => IsPaused
         ? _amberDotBrush
@@ -293,7 +305,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public Visibility VoiceOnVisibility => IsVoiceDistinctionEnabled ? Visibility.Visible : Visibility.Collapsed;
 
     public string SystemToggleToolTip => $"System Audio (Output Loopback)  ·  {ToggleSystemShortcutHint}";
-    public string MicToggleToolTip => $"Microphone (Input Stream)  ·  {ToggleMicShortcutHint}";
+    public string MicToggleToolTip => !IsMicEnabled
+        ? $"Microphone (Muted)  ·  {ToggleMicShortcutHint}"
+        : (IsMicIdleGated
+            ? $"Microphone (Idle-gated · saving GPU/CPU, wakes on speech)  ·  {ToggleMicShortcutHint}"
+            : $"Microphone (Active · listening)  ·  {ToggleMicShortcutHint}");
     public string AutoCopyToolTip => $"Auto-Copy Mode: keeps Ctrl+V updated live after every output without cluttering Win+V  ·  {AutoCopyShortcutHint}";
     public string ClearToolTip => $"Clear transcript & reset voices  ·  {ClearShortcutHint}";
     public string PauseToolTip => $"Pause / Resume  ·  {PauseShortcutHint}";
@@ -351,6 +367,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     partial void OnIsPausedChanged(bool value)
     {
+        if (value && IsMicIdleGated)
+            IsMicIdleGated = false;
         OnPropertyChanged(nameof(IsActivelyListening));
         OnPropertyChanged(nameof(StatusDotBrush));
         OnPropertyChanged(nameof(PauseNotActiveVisibility));
@@ -374,8 +392,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (!_constructed) return;
         Settings.CaptureMicrophone = value;
         SaveSettingsQuietly();
+        if (!value && IsMicIdleGated)
+            IsMicIdleGated = false;
         OnPropertyChanged(nameof(IsActivelyListening));
         OnPropertyChanged(nameof(StatusDotBrush));
+        OnPropertyChanged(nameof(MicToggleToolTip));
         StatusMessage = BuildListeningStatus();
         EnqueueControlAction(() => _coordinator.SetMicrophoneEnabled(value));
     }
@@ -1277,6 +1298,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             MicAudioLevel = nextMic < 0.002f ? 0f : nextMic;
             _latestMicLevel = rawMic * 0.8f;
         }
+
+        bool micIdle = IsMicEnabled && !IsPaused && IsModelLoaded && _coordinator.IsMicIdleGated;
+        if (IsMicIdleGated != micIdle)
+            IsMicIdleGated = micIdle;
 
         if (++_meterTickCounter >= 8)
         {

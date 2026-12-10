@@ -46,6 +46,8 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     private int _micQueuedChunks;
     private long _clearEpoch;
     private float _micAmbientFloorRms = MicIdleSilenceRmsThreshold;
+    private volatile bool _isSystemIdleGated;
+    private volatile bool _isMicIdleGated;
 
     private readonly Dictionary<AudioSourceKind, bool> _hasPendingPartial = new()
     {
@@ -127,10 +129,13 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
     public event EventHandler<(AudioSourceKind Source, float Level)>? AudioLevelUpdated;
     public event EventHandler<(AudioSourceKind Source, string Message)>? SourceError;
+    public event EventHandler<(AudioSourceKind Source, bool IsIdleGated)>? SourceIdleStateChanged;
 
     public bool IsPaused => _isPaused;
     public bool IsSystemEnabled { get { lock (_stateLock) return _systemEnabled; } }
     public bool IsMicrophoneEnabled { get { lock (_stateLock) return _micEnabled; } }
+    public bool IsSystemIdleGated => _isSystemIdleGated;
+    public bool IsMicIdleGated => _isMicIdleGated;
     public string? ActiveSystemDeviceName => _systemSource.ActiveDeviceName;
     public string? ActiveMicrophoneDeviceName => _micSource.ActiveDeviceName;
     public string? ActiveSystemDeviceId => _systemSource.ActiveDeviceId;
@@ -210,6 +215,8 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             Volatile.Write(ref _micLastArrivalTicks, 0);
         }
 
+        SetSourceIdleGated(AudioSourceKind.System, false);
+        SetSourceIdleGated(AudioSourceKind.Microphone, false);
         _speakerIdentifier?.ResetSession();
     }
 
@@ -227,6 +234,11 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             _micDeviceId = micDeviceId;
         }
 
+        if (!systemEnabled)
+            SetSourceIdleGated(AudioSourceKind.System, false);
+        if (!micEnabled)
+            SetSourceIdleGated(AudioSourceKind.Microphone, false);
+
         ApplyCaptureStates();
     }
 
@@ -234,6 +246,9 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     {
         lock (_stateLock)
             _systemEnabled = enabled;
+
+        if (!enabled)
+            SetSourceIdleGated(AudioSourceKind.System, false);
 
         _sysRecoveryAttempts = 0;
         ApplyCaptureStates();
@@ -243,6 +258,9 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     {
         lock (_stateLock)
             _micEnabled = enabled;
+
+        if (!enabled)
+            SetSourceIdleGated(AudioSourceKind.Microphone, false);
 
         _micRecoveryAttempts = 0;
         ApplyCaptureStates();
@@ -289,6 +307,8 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             _micSource.Stop();
             WaitForQueuedDrain(kind: null, timeoutMs: 300);
             _isPaused = true;
+            SetSourceIdleGated(AudioSourceKind.System, false);
+            SetSourceIdleGated(AudioSourceKind.Microphone, false);
             FlushPendingSource(AudioSourceKind.System);
             FlushPendingSource(AudioSourceKind.Microphone);
             AudioLevelUpdated?.Invoke(this, (AudioSourceKind.System, 0f));
@@ -320,6 +340,8 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             }
         }
 
+        SetSourceIdleGated(AudioSourceKind.System, false);
+        SetSourceIdleGated(AudioSourceKind.Microphone, false);
         ApplyCaptureStates();
     }
 
@@ -590,7 +612,10 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
                         _consecutiveSilentChunks[chunk.Source]++;
                         if (_consecutiveSilentChunks[chunk.Source] > IdleSilenceSkipChunks)
+                        {
+                            SetSourceIdleGated(chunk.Source, true);
                             continue;
+                        }
                     }
                     else
                     {
@@ -607,7 +632,12 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                         }
 
                         _consecutiveSilentChunks[chunk.Source] = 0;
+                        SetSourceIdleGated(chunk.Source, false);
                     }
+                }
+                else
+                {
+                    SetSourceIdleGated(chunk.Source, false);
                 }
 
                 // If audio backlog exceeds ~320 ms (4 chunks), bypass intermediate previews to catch up at 20x+ real-time
@@ -828,6 +858,22 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
             Thread.Sleep(5);
         }
+    }
+
+    private void SetSourceIdleGated(AudioSourceKind source, bool gated)
+    {
+        if (source == AudioSourceKind.System)
+        {
+            if (_isSystemIdleGated == gated) return;
+            _isSystemIdleGated = gated;
+        }
+        else
+        {
+            if (_isMicIdleGated == gated) return;
+            _isMicIdleGated = gated;
+        }
+
+        SourceIdleStateChanged?.Invoke(this, (source, gated));
     }
 
     private static float ComputeRms(float[] samples)
