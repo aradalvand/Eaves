@@ -54,6 +54,7 @@ public sealed class DualTranscriptionCoordinatorTests
         };
 
         public int FeedSilenceCallCount { get; private set; }
+        public int ProcessAudioCallCount { get; private set; }
         public int SimulatedProcessDelayMs { get; init; }
 
         public bool IsLoaded { get; private set; } = true;
@@ -78,6 +79,7 @@ public sealed class DualTranscriptionCoordinatorTests
 
         public TranscriptionStepResult ProcessAudio(AudioSourceKind source, float[] samples16kMono, bool allowLivePreview = true)
         {
+            ProcessAudioCallCount++;
             if (SimulatedProcessDelayMs > 0 && samples16kMono.Length > 0 && samples16kMono[0] > 0.5f)
                 Thread.Sleep(SimulatedProcessDelayMs);
 
@@ -346,5 +348,71 @@ public sealed class DualTranscriptionCoordinatorTests
         var finalized = store.GetSnapshot(includePartials: false);
         Assert.Single(finalized);
         Assert.Equal("system system system", finalized[0].Text);
+    }
+
+    [Fact]
+    public async Task AdaptiveMicIdleGatingSkipsSteadyRoomNoiseAndWakesImmediatelyOnQuietSpeech()
+    {
+        var engine = new FakeStreamingEngine();
+        var sysSrc = new FakeCaptureSource(AudioSourceKind.System);
+        var micSrc = new FakeCaptureSource(AudioSourceKind.Microphone);
+        var store = new TranscriptStore();
+
+        await using var coordinator = new DualTranscriptionCoordinator(engine, sysSrc, micSrc, store);
+        coordinator.ConfigureSources(false, null, true, null);
+
+        // Steady condenser-mic room hum (~0.003 RMS = -50 dBFS, far above the old 0.00035 fixed threshold).
+        // Simulate steady sine/hum (crest factor ~1.0) even with post-AGC amplification in Samples16kMono.
+        var roomHum = new float[1280];
+        for (int i = 0; i < roomHum.Length; i++)
+            roomHum[i] = (i % 2 == 0 ? 1f : -1f) * 0.015f; // post-AGC 5x boosted
+
+        for (int i = 0; i < 80; i++)
+            micSrc.EmitChunk(roomHum, rms: 0.003f);
+
+        await Task.Delay(250);
+        int callsDuringRoomHum = engine.ProcessAudioCallCount;
+        // Must adapt onto steady room hum and stop burning GPU/CPU well before 80 chunks!
+        Assert.True(callsDuringRoomHum < 65, $"Expected adaptive mic idle-gating to skip room hum, got {callsDuringRoomHum}/80 calls");
+
+        // Now send 25 more hum chunks — call count must stay completely frozen at 0 additional calls!
+        for (int i = 0; i < 25; i++)
+            micSrc.EmitChunk(roomHum, rms: 0.003f);
+        await Task.Delay(120);
+        Assert.Equal(callsDuringRoomHum, engine.ProcessAudioCallCount);
+
+        // Soft spoken word (0.012 RMS, just 4x above room hum) must wake immediately with pre-roll!
+        var quietSpeech = new float[1280];
+        Array.Fill(quietSpeech, 0.9f);
+        micSrc.EmitChunk(quietSpeech, rms: 0.012f);
+
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline && store.GetSnapshot(includePartials: true).Count == 0)
+            await Task.Delay(25);
+
+        var snap = store.GetSnapshot(includePartials: true);
+        Assert.Single(snap);
+        Assert.Equal("mic", snap[0].Text);
+    }
+
+    [Fact]
+    public async Task AdaptiveMicIdleGatingNeverSkipsQuietSystemAudio()
+    {
+        var engine = new FakeStreamingEngine();
+        var sysSrc = new FakeCaptureSource(AudioSourceKind.System);
+        var micSrc = new FakeCaptureSource(AudioSourceKind.Microphone);
+        var store = new TranscriptStore();
+
+        await using var coordinator = new DualTranscriptionCoordinator(engine, sysSrc, micSrc, store);
+        coordinator.ConfigureSources(true, null, false, null);
+
+        // Very quiet 1-2% Windows volume System audio (0.0005 RMS) must NEVER be idle-skipped
+        var quietSys = new float[1280];
+        Array.Fill(quietSys, 0.0005f);
+        for (int i = 0; i < 60; i++)
+            sysSrc.EmitChunk(quietSys, rms: 0.0005f);
+
+        await Task.Delay(200);
+        Assert.Equal(60, engine.ProcessAudioCallCount);
     }
 }

@@ -17,9 +17,10 @@ namespace Eaves.Core.Transcription;
 public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 {
     private const int MaxUtteranceAudioSamples = AudioResampler.TargetSampleRate * 8;   // 8 s rolling cap for voice ID
-    private const int IdleSilenceSkipChunks = 40;                                        // 3.2 s quiet grace before idle-skip
+    private const int IdleSilenceSkipChunks = 25;                                        // 2.0 s quiet grace after speech clears before idle-skip
     private const float SystemIdleSilenceRmsThreshold = 0.00010f;                        // -80 dBFS: skips digital silence, never drops 1% volume speech
-    private const float MicIdleSilenceRmsThreshold = 0.00035f;                           // -69 dBFS: skips muted/dead mics, never drops quiet speakers
+    private const float MicIdleSilenceRmsThreshold = 0.00035f;                           // -69 dBFS: baseline floor for dead/muted mics
+    private const float MicAmbientMaxTrackRms = 0.010f;                                  // -40 dBFS cap: adapts to steady room/fan hum without ever masking speech
     private const int PreRollMaxChunks = 5;                                              // 400 ms pre-speech buffer
     private const int MaxAutoRecoveryAttempts = 3;
 
@@ -44,6 +45,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     private int _sysQueuedChunks;
     private int _micQueuedChunks;
     private long _clearEpoch;
+    private float _micAmbientFloorRms = MicIdleSilenceRmsThreshold;
 
     private readonly Dictionary<AudioSourceKind, bool> _hasPendingPartial = new()
     {
@@ -201,6 +203,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                 _idlePreRoll[AudioSourceKind.System].Clear();
                 _idlePreRoll[AudioSourceKind.Microphone].Clear();
                 _systemUtteranceAudio.Clear();
+                _micAmbientFloorRms = MicIdleSilenceRmsThreshold;
             }
 
             Volatile.Write(ref _sysLastArrivalTicks, 0);
@@ -313,6 +316,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                 _idlePreRoll[AudioSourceKind.System].Clear();
                 _idlePreRoll[AudioSourceKind.Microphone].Clear();
                 _systemUtteranceAudio.Clear();
+                _micAmbientFloorRms = MicIdleSilenceRmsThreshold;
             }
         }
 
@@ -532,17 +536,50 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
                 List<float[]>? preRollReplay = null;
 
-                // For true online streaming models, avoid burning CPU decoding pure dead silence on an idle/muted source,
-                // while retaining a 400 ms pre-roll and checking 20 ms peak sub-frame RMS so brief opening consonants
-                // are never diluted across 80 ms batches or clipped when speech resumes.
+                // For true online streaming models, avoid burning GPU/CPU decoding pure silence or stationary
+                // microphone room hum on an idle source, while retaining a 400 ms pre-roll and checking exact
+                // pre-AGC 20 ms peak sub-frame RMS so soft opening consonants are never diluted or clipped.
                 if (!usesInternalVad)
                 {
+                    bool hasPendingPartial;
                     bool hasActive;
                     lock (_stateLock)
-                        hasActive = _hasPendingPartial[chunk.Source] || _engine.HasBufferedSpeech(chunk.Source);
+                    {
+                        hasPendingPartial = _hasPendingPartial[chunk.Source];
+                        hasActive = hasPendingPartial || _engine.HasBufferedSpeech(chunk.Source);
+                    }
+
+                    // Samples16kMono is post-AGC whereas chunk.RmsLevel is raw pre-AGC; rescale the 20 ms peak
+                    // sub-frame RMS back to the pre-AGC domain so AGC boost never defeats idle-gating.
+                    float sampleRms = ComputeRms(chunk.Samples16kMono);
+                    float maxSubframeRms = ComputeMaxSubframeRms(chunk.Samples16kMono);
+                    float rawMaxSubframeRms = (chunk.RmsLevel > 1e-6f && sampleRms > 1e-6f)
+                        ? maxSubframeRms * (chunk.RmsLevel / sampleRms)
+                        : maxSubframeRms;
+
+                    if (chunk.Source == AudioSourceKind.Microphone)
+                    {
+                        if (chunk.RmsLevel < _micAmbientFloorRms)
+                        {
+                            _micAmbientFloorRms = Math.Max(
+                                MicIdleSilenceRmsThreshold,
+                                _micAmbientFloorRms * 0.75f + chunk.RmsLevel * 0.25f);
+                        }
+                        else if (!hasPendingPartial
+                                 && chunk.RmsLevel < MicAmbientMaxTrackRms
+                                 && rawMaxSubframeRms <= chunk.RmsLevel * 1.65f)
+                        {
+                            // Low crest factor (<= 1.65) identifies steady fan/AC/preamp hum, never syllabic speech.
+                            _micAmbientFloorRms = Math.Min(
+                                MicAmbientMaxTrackRms,
+                                _micAmbientFloorRms * 0.96f + chunk.RmsLevel * 0.04f);
+                        }
+
+                        idleThreshold = Math.Max(MicIdleSilenceRmsThreshold, _micAmbientFloorRms * 1.75f);
+                    }
 
                     bool isQuietChunk = chunk.RmsLevel < idleThreshold
-                                        && ComputeMaxSubframeRms(chunk.Samples16kMono) < idleThreshold * 2.0f;
+                                        && rawMaxSubframeRms < idleThreshold * 1.85f;
 
                     if (!hasActive && isQuietChunk)
                     {
@@ -791,6 +828,17 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
             Thread.Sleep(5);
         }
+    }
+
+    private static float ComputeRms(float[] samples)
+    {
+        if (samples.Length == 0)
+            return 0f;
+
+        double sum = 0;
+        for (int i = 0; i < samples.Length; i++)
+            sum += samples[i] * samples[i];
+        return MathF.Sqrt((float)(sum / samples.Length));
     }
 
     private static float ComputeMaxSubframeRms(float[] samples)

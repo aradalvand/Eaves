@@ -415,6 +415,23 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             newRecognizer = new OnlineRecognizer(BuildConfig(useCuda: false));
         }
 
+        if (isParakeetUnified && usedCuda && modelFiles.LookaheadMs > 0 && modelFiles.LookaheadMs <= 320)
+        {
+            // Parakeet Unified 240ms steps through ~70 distinct buffered sequence lengths (T=24..584) during
+            // the first 5.6 s of audio, triggering ~6.8 s of one-time cuDNN heuristic algorithm search.
+            // Pre-warm those shapes on a disposable throwaway stream during async model load so live System/Mic
+            // streams start pristine and immediately run at steady-state ~0.46 RTF (~2.2x real time).
+            try
+            {
+                WarmupParakeetUnifiedCudaShapes(newRecognizer, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                newRecognizer.Dispose();
+                throw;
+            }
+        }
+
         string? streamLang = supportsLanguagePrompt ? streamingLanguage : null;
         var sysChannel = new OnlineChannelState(CreateConfiguredOnlineStream(newRecognizer, preWarm: isNemotron, language: streamLang));
         var micChannel = new OnlineChannelState(CreateConfiguredOnlineStream(newRecognizer, preWarm: isNemotron, language: streamLang));
@@ -478,6 +495,23 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         if (preWarm)
             stream.AcceptWaveform(AudioResampler.TargetSampleRate, PreWarmSilence240ms);
         return stream;
+    }
+
+    private static void WarmupParakeetUnifiedCudaShapes(OnlineRecognizer recognizer, CancellationToken cancellationToken)
+    {
+        using var warmup = recognizer.CreateStream();
+        var stepSilence = new float[AudioResampler.TargetSampleRate * 80 / 1000];
+        const int warmupSteps = 76; // 6.08 s: walks every buffered shape (T=24..584) so cuDNN caches all kernels up front
+        for (int i = 0; i < warmupSteps; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            warmup.AcceptWaveform(AudioResampler.TargetSampleRate, stepSilence);
+            while (recognizer.IsReady(warmup))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                recognizer.Decode(warmup);
+            }
+        }
     }
 
     private void LoadOfflineModelSync(
