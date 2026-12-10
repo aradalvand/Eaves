@@ -45,4 +45,25 @@ public interface ITranscriptionEngine : IDisposable
     string DrainFinalText(AudioSourceKind source);
 
     void ResetStream(AudioSourceKind source);
+
+    /// <summary>
+    /// Splits an open online streaming line at the most recent acoustic pause boundary
+    /// (used when System Voice ID confirms a speaker change across a pause without terminal punctuation).
+    /// </summary>
+    bool TrySplitOnlineAtTurnBoundary(
+        AudioSourceKind source,
+        out string completedText,
+        out string remainderText)
+    {
+        completedText = string.Empty;
+        remainderText = string.Empty;
+        return false;
+    }
+
+    /// <summary>
+    /// Releases a latched acoustic pause boundary after Voice ID confirms the same speaker continued.
+    /// </summary>
+    void ClearPendingTurnBoundary(AudioSourceKind source)
+    {
+    }
 }

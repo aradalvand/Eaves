@@ -17,6 +17,11 @@ namespace Eaves.Core.Transcription;
 public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 {
     private const int MaxUtteranceAudioSamples = AudioResampler.TargetSampleRate * 8;   // 8 s rolling cap for voice ID
+    private const int LiveSpeakerIdMinSamples = AudioResampler.TargetSampleRate * 12 / 10; // 1.2 s voiced speech before live partial badge
+    private const int ShortPrePauseSpeakerIdMinSamples = AudioResampler.TargetSampleRate * 7 / 10; // 0.7 s voiced speech if turn already paused
+    private const int PostPauseTurnCheckMinSamples = AudioResampler.TargetSampleRate * 12 / 10; // 1.2 s post-pause voiced speech for speaker-change check
+    private const float SystemSpeakerVoicedRmsThreshold = 0.010f;                        // Post-AGC voiced speech threshold (volume-independent)
+    private const int SystemPauseQuietChunks = 3;                                        // 240 ms quiet gap marks candidate turn boundary
     private const int SystemIdleSilenceSkipChunks = 40;                                  // 3.2 s quiet grace before System idle-skip (preserves ultra-quiet onsets)
     private const float SystemIdleSilenceRmsThreshold = 0.00010f;                        // -80 dBFS: skips digital silence, never drops 1% volume speech
     private const float MicIdleSilenceRmsThreshold = 0.00035f;                           // -69 dBFS: baseline floor for dead/muted mics
@@ -34,8 +39,21 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     private readonly ISpeakerIdentifier? _speakerIdentifier;
     private readonly IMicVoiceGate? _micVoiceGate;
 
+    private enum SpeakerJobKind
+    {
+        FinalizedUtterance,
+        LivePartialInitial,
+        PostPauseTurnCheck
+    }
+
+    private readonly record struct SpeakerJob(
+        SpeakerJobKind Kind,
+        long EntryId,
+        float[] Audio16k,
+        long ClearEpoch);
+
     private readonly Channel<AudioChunkEventArgs> _audioChannel;
-    private readonly Channel<(long EntryId, float[] Audio16k)> _speakerChannel;
+    private readonly Channel<SpeakerJob> _speakerChannel;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _workerTask;
     private readonly Task _silenceWatchdogTask;
@@ -86,6 +104,13 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     };
 
     private readonly List<float> _systemUtteranceAudio = new(AudioResampler.TargetSampleRate * 4);
+    private int _systemQuietChunksSinceVoiced;
+    private int _systemPrePauseBoundary;
+    private bool _postPauseTurnCheckDispatched;
+    private long _activeSystemPartialId;
+    private long _liveSpeakerIdentifiedForPartialId;
+    private SpeakerIdentity? _activeSystemPartialSpeaker;
+    private DateTimeOffset _lastSystemChunkTimestamp;
     private readonly Lock _stateLock = new();
     private readonly Lock _pipelineLock = new();
 
@@ -121,7 +146,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
         });
 
         // Serialized single-worker speaker identification queue (never spawns concurrent ONNX threads)
-        _speakerChannel = Channel.CreateBounded<(long, float[])>(new BoundedChannelOptions(16)
+        _speakerChannel = Channel.CreateBounded<SpeakerJob>(new BoundedChannelOptions(16)
         {
             SingleReader = true,
             SingleWriter = false,
@@ -191,7 +216,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             if (!value)
             {
                 lock (_stateLock)
-                    _systemUtteranceAudio.Clear();
+                    ResetSystemSpeakerTrackingUnsafe();
             }
         }
     }
@@ -199,7 +224,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     public void ResetSpeakers()
     {
         lock (_stateLock)
-            _systemUtteranceAudio.Clear();
+            ResetSystemSpeakerTrackingUnsafe();
 
         _speakerIdentifier?.ResetSession();
     }
@@ -244,7 +269,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                 _consecutiveSilentChunks[AudioSourceKind.Microphone] = 0;
                 _idlePreRoll[AudioSourceKind.System].Clear();
                 _idlePreRoll[AudioSourceKind.Microphone].Clear();
-                _systemUtteranceAudio.Clear();
+                ResetSystemSpeakerTrackingUnsafe();
                 _micAmbientFloorRms = MicIdleSilenceRmsThreshold;
             }
 
@@ -379,7 +404,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                 _consecutiveSilentChunks[AudioSourceKind.Microphone] = 0;
                 _idlePreRoll[AudioSourceKind.System].Clear();
                 _idlePreRoll[AudioSourceKind.Microphone].Clear();
-                _systemUtteranceAudio.Clear();
+                ResetSystemSpeakerTrackingUnsafe();
                 _micAmbientFloorRms = MicIdleSilenceRmsThreshold;
             }
         }
@@ -766,17 +791,39 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                 // If audio backlog exceeds ~320 ms (4 chunks), bypass intermediate previews to catch up at 20x+ real-time
                 bool allowLivePreview = _audioChannel.Reader.Count < 4;
 
-                // For online streaming models (which don't return VAD-trimmed audio), accumulate only voiced chunks
+                // For online streaming models (which don't return VAD-trimmed audio), track voiced speech
+                // and >= 240 ms pause boundaries using volume-independent post-AGC RMS.
                 if (!usesInternalVad
                     && chunk.Source == AudioSourceKind.System
-                    && chunk.RmsLevel >= idleThreshold
                     && ShouldRunSpeakerId())
                 {
+                    bool isVoicedForSpeaker = chunk.RmsLevel >= SystemIdleSilenceRmsThreshold
+                                              && ComputeRms(chunk.Samples16kMono) >= SystemSpeakerVoicedRmsThreshold;
                     lock (_stateLock)
-                        AppendSystemAudioUnsafe(chunk.Samples16kMono);
+                    {
+                        if (isVoicedForSpeaker)
+                        {
+                            _systemQuietChunksSinceVoiced = 0;
+                            AppendSystemAudioUnsafe(chunk.Samples16kMono);
+                        }
+                        else if (_systemUtteranceAudio.Count > 0)
+                        {
+                            _systemQuietChunksSinceVoiced++;
+                            if (_systemQuietChunksSinceVoiced == SystemPauseQuietChunks && _systemPrePauseBoundary == 0)
+                            {
+                                _systemPrePauseBoundary = _systemUtteranceAudio.Count;
+                                _postPauseTurnCheckDispatched = false;
+                            }
+                        }
+                    }
                 }
 
                 // Serialize pre-roll replay + current chunk + transcript commit atomically so watchdog/flush can never race
+                if (chunk.Source == AudioSourceKind.System)
+                {
+                    lock (_stateLock)
+                        _lastSystemChunkTimestamp = chunk.Timestamp;
+                }
                 long epochBefore = Volatile.Read(ref _clearEpoch);
                 lock (_pipelineLock)
                 {
@@ -791,7 +838,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                                 break;
                             var preRes = _engine.ProcessAudio(chunk.Source, preRollReplay[i], allowLivePreview: false);
                             if (Volatile.Read(ref _clearEpoch) == epochBefore && (preRes.IsEndpoint || preRes.HasTextChanged))
-                                HandleStepResultLocked(chunk.Source, preRes, chunk.Timestamp);
+                                HandleStepResultLocked(chunk.Source, preRes, chunk.Timestamp, epochBefore);
                         }
                     }
 
@@ -800,7 +847,15 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
                     var result = _engine.ProcessAudio(chunk.Source, chunk.Samples16kMono, allowLivePreview);
                     if (Volatile.Read(ref _clearEpoch) == epochBefore)
-                        HandleStepResultLocked(chunk.Source, result, chunk.Timestamp);
+                        HandleStepResultLocked(chunk.Source, result, chunk.Timestamp, epochBefore);
+                }
+
+                if (!usesInternalVad
+                    && chunk.Source == AudioSourceKind.System
+                    && ShouldRunSpeakerId()
+                    && Volatile.Read(ref _clearEpoch) == epochBefore)
+                {
+                    MaybeDispatchLiveSpeakerJobs(epochBefore);
                 }
             }
         }
@@ -850,7 +905,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
                         var result = _engine.FeedSilence(source, durationMs: 100);
                         if (Volatile.Read(ref _clearEpoch) == wdEpoch)
-                            HandleStepResultLocked(source, result, DateTimeOffset.Now);
+                            HandleStepResultLocked(source, result, DateTimeOffset.Now, wdEpoch);
                     }
 
                     if (source == AudioSourceKind.System)
@@ -868,17 +923,47 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     {
         try
         {
-            await foreach (var (entryId, audio16k) in _speakerChannel.Reader.ReadAllAsync(ct))
+            await foreach (var job in _speakerChannel.Reader.ReadAllAsync(ct))
             {
                 var identifier = _speakerIdentifier;
-                if (identifier is null || !identifier.IsLoaded || !_distinguishSystemSpeakers || _disposed)
+                if (identifier is null
+                    || !identifier.IsLoaded
+                    || !_distinguishSystemSpeakers
+                    || _disposed
+                    || Volatile.Read(ref _clearEpoch) != job.ClearEpoch)
+                {
                     continue;
+                }
 
                 try
                 {
-                    var identity = identifier.Identify(audio16k, allowNewSpeaker: true);
-                    if (identity is { } id)
-                        _transcriptStore.UpdateEntrySpeaker(entryId, id.Number, id.Label);
+                    var identity = identifier.Identify(job.Audio16k, allowNewSpeaker: true);
+                    if (Volatile.Read(ref _clearEpoch) != job.ClearEpoch || _disposed)
+                        continue;
+
+                    switch (job.Kind)
+                    {
+                        case SpeakerJobKind.FinalizedUtterance:
+                            if (identity is { } finalId)
+                                _transcriptStore.UpdateEntrySpeaker(job.EntryId, finalId.Number, finalId.Label);
+                            break;
+
+                        case SpeakerJobKind.LivePartialInitial:
+                            if (identity is { } liveId)
+                            {
+                                lock (_stateLock)
+                                {
+                                    if (_activeSystemPartialId == job.EntryId)
+                                        _activeSystemPartialSpeaker = liveId;
+                                }
+                                _transcriptStore.UpdateEntrySpeaker(job.EntryId, liveId.Number, liveId.Label);
+                            }
+                            break;
+
+                        case SpeakerJobKind.PostPauseTurnCheck:
+                            HandlePostPauseSpeakerCheck(job, identity);
+                            break;
+                    }
                 }
                 catch
                 {
@@ -892,33 +977,189 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
         }
     }
 
-    private void HandleStepResultLocked(AudioSourceKind source, TranscriptionStepResult result, DateTimeOffset timestamp)
+    private void HandlePostPauseSpeakerCheck(SpeakerJob job, SpeakerIdentity? detectedSpeaker)
+    {
+        lock (_pipelineLock)
+        {
+            if (_disposed || _isPaused || !_engine.IsLoaded || Volatile.Read(ref _clearEpoch) != job.ClearEpoch)
+                return;
+
+            long activeId;
+            SpeakerIdentity? prevSpeaker;
+            lock (_stateLock)
+            {
+                activeId = _activeSystemPartialId;
+                prevSpeaker = _activeSystemPartialSpeaker;
+            }
+
+            if (activeId != job.EntryId)
+                return;
+
+            if (detectedSpeaker is not { } newSpeaker)
+            {
+                lock (_stateLock)
+                {
+                    _systemPrePauseBoundary = 0;
+                    _postPauseTurnCheckDispatched = false;
+                }
+                _engine.ClearPendingTurnBoundary(AudioSourceKind.System);
+                return;
+            }
+
+            if (prevSpeaker is null)
+            {
+                // Line had no prior speaker assigned yet (e.g. short pre-pause segment)
+                lock (_stateLock)
+                {
+                    _activeSystemPartialSpeaker = newSpeaker;
+                    _systemPrePauseBoundary = 0;
+                    _postPauseTurnCheckDispatched = false;
+                }
+                _engine.ClearPendingTurnBoundary(AudioSourceKind.System);
+                _transcriptStore.UpdateEntrySpeaker(job.EntryId, newSpeaker.Number, newSpeaker.Label);
+                return;
+            }
+
+            if (prevSpeaker.Value.Number == newSpeaker.Number)
+            {
+                // Same speaker continued after pause: keep line seamlessly open (zero jumping!)
+                lock (_stateLock)
+                {
+                    _systemPrePauseBoundary = 0;
+                    _postPauseTurnCheckDispatched = false;
+                }
+                _engine.ClearPendingTurnBoundary(AudioSourceKind.System);
+                return;
+            }
+
+            // Confirmed speaker change (S1 -> S2) across the pause boundary: split cleanly!
+            if (_engine.TrySplitOnlineAtTurnBoundary(AudioSourceKind.System, out string completedText, out string remainderText))
+            {
+                DateTimeOffset splitTs;
+                lock (_stateLock)
+                    splitTs = _lastSystemChunkTimestamp != default ? _lastSystemChunkTimestamp : DateTimeOffset.Now;
+
+                _transcriptStore.CommitFinal(
+                    AudioSourceKind.System,
+                    completedText,
+                    splitTs,
+                    prevSpeaker.Value.Number,
+                    prevSpeaker.Value.Label);
+
+                var nextPartial = _transcriptStore.UpdatePartial(
+                    AudioSourceKind.System,
+                    remainderText,
+                    splitTs,
+                    newSpeaker.Number,
+                    newSpeaker.Label);
+
+                lock (_stateLock)
+                {
+                    if (_systemPrePauseBoundary > 0 && _systemPrePauseBoundary <= _systemUtteranceAudio.Count)
+                        _systemUtteranceAudio.RemoveRange(0, _systemPrePauseBoundary);
+                    else
+                        _systemUtteranceAudio.Clear();
+
+                    _systemPrePauseBoundary = 0;
+                    _postPauseTurnCheckDispatched = false;
+                    _hasPendingPartial[AudioSourceKind.System] = nextPartial is not null;
+                    _pendingPartialEndsSentence[AudioSourceKind.System] = nextPartial is not null
+                        && TextPostProcessor.EndsWithSentencePunctuation(remainderText);
+                    _activeSystemPartialId = nextPartial?.Id ?? 0;
+                    _activeSystemPartialSpeaker = nextPartial is not null ? newSpeaker : null;
+                    _liveSpeakerIdentifiedForPartialId = nextPartial?.Id ?? 0;
+                }
+            }
+            else
+            {
+                lock (_stateLock)
+                {
+                    _systemPrePauseBoundary = 0;
+                    _postPauseTurnCheckDispatched = false;
+                }
+                _engine.ClearPendingTurnBoundary(AudioSourceKind.System);
+            }
+        }
+    }
+
+    private void MaybeDispatchLiveSpeakerJobs(long clearEpoch)
+    {
+        SpeakerJob? jobToEnqueue = null;
+        lock (_stateLock)
+        {
+            long partialId = _activeSystemPartialId;
+            if (partialId <= 0)
+                return;
+
+            if (_liveSpeakerIdentifiedForPartialId != partialId)
+            {
+                if (_systemPrePauseBoundary >= ShortPrePauseSpeakerIdMinSamples
+                    && _systemPrePauseBoundary <= _systemUtteranceAudio.Count)
+                {
+                    float[] snap = _systemUtteranceAudio.GetRange(0, _systemPrePauseBoundary).ToArray();
+                    _liveSpeakerIdentifiedForPartialId = partialId;
+                    jobToEnqueue = new SpeakerJob(SpeakerJobKind.LivePartialInitial, partialId, snap, clearEpoch);
+                }
+                else if (_systemUtteranceAudio.Count >= LiveSpeakerIdMinSamples)
+                {
+                    float[] snap = _systemUtteranceAudio.ToArray();
+                    _liveSpeakerIdentifiedForPartialId = partialId;
+                    jobToEnqueue = new SpeakerJob(SpeakerJobKind.LivePartialInitial, partialId, snap, clearEpoch);
+                }
+            }
+            else if (_systemPrePauseBoundary > 0 && !_postPauseTurnCheckDispatched)
+            {
+                int postCount = _systemUtteranceAudio.Count - _systemPrePauseBoundary;
+                if (postCount >= PostPauseTurnCheckMinSamples)
+                {
+                    float[] postSnap = _systemUtteranceAudio.GetRange(_systemPrePauseBoundary, postCount).ToArray();
+                    _postPauseTurnCheckDispatched = true;
+                    jobToEnqueue = new SpeakerJob(SpeakerJobKind.PostPauseTurnCheck, partialId, postSnap, clearEpoch);
+                }
+            }
+        }
+
+        if (jobToEnqueue is { } job)
+            _speakerChannel.Writer.TryWrite(job);
+    }
+
+    private void HandleStepResultLocked(
+        AudioSourceKind source,
+        TranscriptionStepResult result,
+        DateTimeOffset timestamp,
+        long clearEpoch)
     {
         if (result.IsEndpoint)
         {
+            bool hasNextPartial = !string.IsNullOrWhiteSpace(result.NextPartialText);
             float[]? speakerAudioSnapshot = null;
             if (source == AudioSourceKind.System)
             {
-                float[]? fallbackAudio = TakeAndClearSystemAudioSnapshot();
+                float[]? fallbackAudio = TakeSystemAudioSnapshot(preservePostPauseTail: hasNextPartial);
                 if (ShouldRunSpeakerId())
                     speakerAudioSnapshot = result.FinalizedAudio16k is { Length: > 0 }
                         ? result.FinalizedAudio16k
                         : fallbackAudio;
             }
 
-            bool hasNextPartial = !string.IsNullOrWhiteSpace(result.NextPartialText);
             lock (_stateLock)
             {
                 _hasPendingPartial[source] = hasNextPartial;
                 _pendingPartialEndsSentence[source] = hasNextPartial
                     && TextPostProcessor.EndsWithSentencePunctuation(result.NextPartialText);
+                if (source == AudioSourceKind.System)
+                {
+                    _activeSystemPartialId = 0;
+                    _activeSystemPartialSpeaker = null;
+                    _liveSpeakerIdentifiedForPartialId = 0;
+                }
             }
 
             if (!string.IsNullOrWhiteSpace(result.Text))
             {
                 var committed = _transcriptStore.CommitFinal(source, result.Text, timestamp);
                 if (committed is not null && speakerAudioSnapshot is not null)
-                    EnqueueSpeakerIdentification(committed.Id, speakerAudioSnapshot);
+                    EnqueueSpeakerIdentification(committed.Id, speakerAudioSnapshot, clearEpoch);
             }
             else
             {
@@ -926,7 +1167,18 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             }
 
             if (hasNextPartial)
-                _transcriptStore.UpdatePartial(source, result.NextPartialText!, timestamp);
+            {
+                var nextPartial = _transcriptStore.UpdatePartial(source, result.NextPartialText!, timestamp);
+                if (source == AudioSourceKind.System && nextPartial is not null)
+                {
+                    lock (_stateLock)
+                    {
+                        _activeSystemPartialId = nextPartial.Id;
+                        _activeSystemPartialSpeaker = null;
+                        _liveSpeakerIdentifiedForPartialId = 0;
+                    }
+                }
+            }
         }
         else if (!string.IsNullOrWhiteSpace(result.Text))
         {
@@ -938,7 +1190,23 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             }
 
             if (result.HasTextChanged)
-                _transcriptStore.UpdatePartial(source, result.Text, timestamp);
+            {
+                var partial = _transcriptStore.UpdatePartial(source, result.Text, timestamp);
+                if (source == AudioSourceKind.System && partial is not null)
+                {
+                    lock (_stateLock)
+                    {
+                        if (_activeSystemPartialId != partial.Id)
+                        {
+                            _activeSystemPartialId = partial.Id;
+                            _activeSystemPartialSpeaker = partial.SpeakerNumber is > 0
+                                ? new SpeakerIdentity(partial.SpeakerNumber.Value, partial.SpeakerLabel ?? $"Speaker {partial.SpeakerNumber.Value}", 1f)
+                                : null;
+                            _liveSpeakerIdentifiedForPartialId = partial.SpeakerNumber is > 0 ? partial.Id : 0;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -946,16 +1214,23 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     {
         lock (_pipelineLock)
         {
+            long clearEpoch = Volatile.Read(ref _clearEpoch);
             bool hadPending;
             lock (_stateLock)
             {
                 hadPending = _hasPendingPartial[source] || _engine.HasBufferedSpeech(source);
                 _hasPendingPartial[source] = false;
                 _pendingPartialEndsSentence[source] = false;
+                if (source == AudioSourceKind.System)
+                {
+                    _activeSystemPartialId = 0;
+                    _activeSystemPartialSpeaker = null;
+                    _liveSpeakerIdentifiedForPartialId = 0;
+                }
             }
 
             float[]? speakerAudioSnapshot = source == AudioSourceKind.System
-                ? TakeAndClearSystemAudioSnapshot()
+                ? TakeSystemAudioSnapshot(preservePostPauseTail: false)
                 : null;
 
             if (!hadPending || !_engine.IsLoaded)
@@ -966,7 +1241,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             {
                 var committed = _transcriptStore.CommitFinal(source, drained, DateTimeOffset.Now);
                 if (committed is not null && speakerAudioSnapshot is not null)
-                    EnqueueSpeakerIdentification(committed.Id, speakerAudioSnapshot);
+                    EnqueueSpeakerIdentification(committed.Id, speakerAudioSnapshot, clearEpoch);
             }
             else
             {
@@ -1051,6 +1326,17 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     private bool ShouldRunSpeakerId() =>
         _distinguishSystemSpeakers && _speakerIdentifier is { IsLoaded: true };
 
+    private void ResetSystemSpeakerTrackingUnsafe()
+    {
+        _systemUtteranceAudio.Clear();
+        _systemQuietChunksSinceVoiced = 0;
+        _systemPrePauseBoundary = 0;
+        _postPauseTurnCheckDispatched = false;
+        _activeSystemPartialId = 0;
+        _liveSpeakerIdentifiedForPartialId = 0;
+        _activeSystemPartialSpeaker = null;
+    }
+
     private void AppendSystemAudioUnsafe(float[] samples)
     {
         _systemUtteranceAudio.AddRange(samples);
@@ -1058,27 +1344,43 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
         {
             int overflow = _systemUtteranceAudio.Count - MaxUtteranceAudioSamples;
             _systemUtteranceAudio.RemoveRange(0, overflow);
+            if (_systemPrePauseBoundary > 0)
+                _systemPrePauseBoundary = Math.Max(0, _systemPrePauseBoundary - overflow);
         }
     }
 
-    private float[]? TakeAndClearSystemAudioSnapshot()
+    private float[]? TakeSystemAudioSnapshot(bool preservePostPauseTail)
     {
         lock (_stateLock)
         {
+            if (preservePostPauseTail && _systemPrePauseBoundary > 0 && _systemPrePauseBoundary <= _systemUtteranceAudio.Count)
+            {
+                float[]? preSnap = ShouldRunSpeakerId()
+                    ? _systemUtteranceAudio.GetRange(0, _systemPrePauseBoundary).ToArray()
+                    : null;
+                _systemUtteranceAudio.RemoveRange(0, _systemPrePauseBoundary);
+                _systemPrePauseBoundary = 0;
+                _postPauseTurnCheckDispatched = false;
+                return preSnap;
+            }
+
             float[]? snap = ShouldRunSpeakerId() && _systemUtteranceAudio.Count > 0
                 ? _systemUtteranceAudio.ToArray()
                 : null;
             _systemUtteranceAudio.Clear();
+            _systemQuietChunksSinceVoiced = 0;
+            _systemPrePauseBoundary = 0;
+            _postPauseTurnCheckDispatched = false;
             return snap;
         }
     }
 
-    private void EnqueueSpeakerIdentification(long entryId, float[] audio16k)
+    private void EnqueueSpeakerIdentification(long entryId, float[] audio16k, long clearEpoch)
     {
         if (_disposed || !ShouldRunSpeakerId())
             return;
 
-        _speakerChannel.Writer.TryWrite((entryId, audio16k));
+        _speakerChannel.Writer.TryWrite(new SpeakerJob(SpeakerJobKind.FinalizedUtterance, entryId, audio16k, clearEpoch));
     }
 
     public async ValueTask DisposeAsync()

@@ -41,6 +41,10 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         public int ConsumedAlnumCount { get; set; }
         public bool HadPauseAwaitingSentenceEnd { get; set; }
         public int PauseAlnumCount { get; set; }
+        public long TotalSamplesFed { get; set; }
+        public long PendingTurnSplitTargetSample { get; set; }
+        public int TurnBoundaryAlnumCount { get; set; }
+        public bool TurnBoundaryLocked { get; set; }
         public bool HasCommittedAnyLine { get; set; }
         public bool HasBufferedSpeech { get; set; }
         public int UnchangedTextSamples { get; set; }
@@ -62,6 +66,10 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             ConsumedAlnumCount = 0;
             HadPauseAwaitingSentenceEnd = false;
             PauseAlnumCount = 0;
+            TotalSamplesFed = 0;
+            PendingTurnSplitTargetSample = 0;
+            TurnBoundaryAlnumCount = 0;
+            TurnBoundaryLocked = false;
             HasCommittedAnyLine = false;
             HasBufferedSpeech = false;
             UnchangedTextSamples = 0;
@@ -212,7 +220,9 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
     private int _onlineFullAcousticUnchangedSamples = AudioResampler.TargetSampleRate * 32 / 100;
     private int _onlineLineSplitSamples = AudioResampler.TargetSampleRate;
     private int _onlineQuietSplitSamples = AudioResampler.TargetSampleRate * 85 / 100;
+    private int _onlineLookaheadSamples = AudioResampler.TargetSampleRate * 56 / 100;
     private int _onlineLookaheadHoldSamples = AudioResampler.TargetSampleRate * 90 / 100;
+    private int _onlineEndOfTurnSilenceSamples = AudioResampler.TargetSampleRate * 23 / 10;
     private double _smoothedDecodeMs;
     private bool _disposed;
 
@@ -467,6 +477,9 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         // Keep HasBufferedSpeech armed across a line commit if speech occurred within the model's full lookahead
         // window (670 ms for Nemotron 560ms + safety margin = 900 ms) so watchdog flushes any trailing word.
         int lookaheadHoldMs = Math.Max(500, lookaheadMs + 340);
+        // Full end-of-turn dead silence fallback (~2.3 s at default 0.85 s) so turns where a punctuated model
+        // omits the trailing period still finalize cleanly instead of staying live forever.
+        float endOfTurnSilenceSec = Math.Max(2.30f, effectiveUserPauseSec * 2.6f);
 
         lock (_sync)
         {
@@ -484,7 +497,9 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             _onlineFullAcousticUnchangedSamples = AudioResampler.TargetSampleRate * fullAcousticUnchangedMs / 1000;
             _onlineQuietSplitSamples = (int)(quietSplitSec * AudioResampler.TargetSampleRate);
             _onlineLineSplitSamples = (int)(noisySplitSec * AudioResampler.TargetSampleRate);
+            _onlineLookaheadSamples = AudioResampler.TargetSampleRate * lookaheadMs / 1000;
             _onlineLookaheadHoldSamples = AudioResampler.TargetSampleRate * lookaheadHoldMs / 1000;
+            _onlineEndOfTurnSilenceSamples = (int)(endOfTurnSilenceSec * AudioResampler.TargetSampleRate);
             _onlineChannels[AudioSourceKind.System] = sysChannel;
             _onlineChannels[AudioSourceKind.Microphone] = micChannel;
         }
@@ -696,8 +711,31 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             ch.NoiseFloorRms = Math.Min(0.010f, ch.NoiseFloorRms * 0.96f + rms * 0.04f);
 
         float speechCutoff = Math.Max(0.0018f, ch.NoiseFloorRms * 1.8f);
+        bool captureTurnSplitNow = false;
         if (rms >= speechCutoff)
         {
+            // When speech resumes after a >= 240 ms acoustic pause on an open line, schedule a lookahead-compensated
+            // text boundary snapshot at midpoint(pauseStart, pauseEnd) + lookahead so Voice ID can split cleanly
+            // right between Speaker 1 and Speaker 2 even if the model omitted a period.
+            if (ch.AcousticSilenceSamples >= AudioResampler.TargetSampleRate * 24 / 100
+                && !ch.TurnBoundaryLocked
+                && !string.IsNullOrEmpty(ch.LastFullRawText))
+            {
+                long pauseEndSample = ch.TotalSamplesFed;
+                long pauseStartSample = Math.Max(0, pauseEndSample - ch.AcousticSilenceSamples);
+                long targetSample = (pauseStartSample + pauseEndSample) / 2 + _onlineLookaheadSamples;
+                ch.TurnBoundaryLocked = true;
+                if (ch.TotalSamplesFed + samples16kMono.Length >= targetSample)
+                {
+                    ch.PendingTurnSplitTargetSample = 0;
+                    captureTurnSplitNow = true;
+                }
+                else
+                {
+                    ch.PendingTurnSplitTargetSample = targetSample;
+                }
+            }
+
             ch.HasBufferedSpeech = true;
             ch.AcousticSilenceSamples = 0;
             ch.SilentTailSamples = 0;
@@ -709,6 +747,7 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
                 ch.SilentTailSamples += samples16kMono.Length;
         }
 
+        ch.TotalSamplesFed += samples16kMono.Length;
         stream.AcceptWaveform(AudioResampler.TargetSampleRate, samples16kMono);
 
         int decodedSteps = 0;
@@ -724,6 +763,13 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
 
         string fullRaw = _onlineRecognizer.GetResult(stream).Text ?? string.Empty;
         string activeRaw = SliceAfterConsumedAlnum(fullRaw, ch.ConsumedAlnumCount);
+
+        if (captureTurnSplitNow
+            || (ch.PendingTurnSplitTargetSample > 0 && ch.TotalSamplesFed >= ch.PendingTurnSplitTargetSample))
+        {
+            ch.TurnBoundaryAlnumCount = CountAlnum(activeRaw);
+            ch.PendingTurnSplitTargetSample = 0;
+        }
 
         bool wordContentChanged = HasWordContentChanged(ch.LastFullRawText, activeRaw);
         if (wordContentChanged)
@@ -753,6 +799,9 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             ch.ConsumedAlnumCount = 0;
             ch.HadPauseAwaitingSentenceEnd = false;
             ch.PauseAlnumCount = 0;
+            ch.PendingTurnSplitTargetSample = 0;
+            ch.TurnBoundaryAlnumCount = 0;
+            ch.TurnBoundaryLocked = false;
             ch.UnchangedTextSamples = 0;
         }
 
@@ -772,14 +821,19 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             bool steadyPause = ch.UnchangedTextSamples >= _onlineLineSplitSamples;
             bool pauseReached = fullAcousticPause || quietPause || steadyPause;
             bool endsSentence = TextPostProcessor.EndsWithSentencePunctuation(formatted);
+            bool endOfTurnSilence = ch.AcousticSilenceSamples >= _onlineEndOfTurnSilenceSamples
+                                    && ch.UnchangedTextSamples >= _onlineEndOfTurnSilenceSamples;
 
             if (hasNativePunct)
             {
                 // For punctuated models (Parakeet, Nemotron, etc.):
-                // Only break into a new line when a pause occurred AND the previous sentence ended with . / ? / !.
+                // Only break into a new line when a pause occurred AND the previous sentence ended with . / ? / !,
+                // OR after a full end-of-turn dead silence (~2.3 s) when the model omitted a trailing period
+                // (zero text jumping because no new speech is active).
                 // 1. Line already ends with terminal sentence punctuation on a pause (or right when a
-                //    retrospective period lands at the pause boundary before the next word decodes).
-                if (endsSentence && (pauseReached || ch.HadPauseAwaitingSentenceEnd))
+                //    retrospective period lands at the pause boundary before the next word decodes),
+                //    OR complete end-of-turn silence elapsed.
+                if ((endsSentence && (pauseReached || ch.HadPauseAwaitingSentenceEnd)) || endOfTurnSilence)
                 {
                     shouldCommitLine = true;
                 }
@@ -803,6 +857,9 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
                         ch.HasCommittedAnyLine = true;
                         ch.HadPauseAwaitingSentenceEnd = false;
                         ch.PauseAlnumCount = 0;
+                        ch.PendingTurnSplitTargetSample = 0;
+                        ch.TurnBoundaryAlnumCount = 0;
+                        ch.TurnBoundaryLocked = false;
                         ch.UnchangedTextSamples = 0;
 
                         string remainderFormatted = FormatOnlineLineDelta(
@@ -828,9 +885,10 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
                         ch.PauseAlnumCount = CountAlnum(activeRaw);
                     }
 
-                    // Stop silence-watchdog spinning after 2.4 s of complete acoustic silence while keeping the line open
-                    if (ch.AcousticSilenceSamples >= OnlineEmptySilenceLimitSamples
-                        && ch.UnchangedTextSamples >= OnlineEmptySilenceLimitSamples)
+                    // Stop silence-watchdog spinning once silence exceeds end-of-turn limit
+                    int silenceCap = Math.Max(OnlineEmptySilenceLimitSamples, _onlineEndOfTurnSilenceSamples + AudioResampler.TargetSampleRate * 2 / 10);
+                    if (ch.AcousticSilenceSamples >= silenceCap
+                        && ch.UnchangedTextSamples >= silenceCap)
                     {
                         ch.HasBufferedSpeech = false;
                         ch.SilentTailSamples = 0;
@@ -861,6 +919,9 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             ch.ConsumedAlnumCount = 0;
             ch.HadPauseAwaitingSentenceEnd = false;
             ch.PauseAlnumCount = 0;
+            ch.PendingTurnSplitTargetSample = 0;
+            ch.TurnBoundaryAlnumCount = 0;
+            ch.TurnBoundaryLocked = false;
             ch.HasCommittedAnyLine = true;
             ch.UnchangedTextSamples = 0;
             // CRITICAL: Keep HasBufferedSpeech armed if speech occurred within the full lookahead window
@@ -1355,6 +1416,148 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
 
             _lastFormattedText[source] = string.Empty;
         }
+    }
+
+    public void ClearPendingTurnBoundary(AudioSourceKind source)
+    {
+        lock (_sync)
+        {
+            if (_onlineChannels.TryGetValue(source, out var ch))
+            {
+                ch.PendingTurnSplitTargetSample = 0;
+                ch.TurnBoundaryAlnumCount = 0;
+                ch.TurnBoundaryLocked = false;
+            }
+        }
+    }
+
+    public bool TrySplitOnlineAtTurnBoundary(
+        AudioSourceKind source,
+        out string completedText,
+        out string remainderText)
+    {
+        completedText = string.Empty;
+        remainderText = string.Empty;
+
+        lock (_sync)
+        {
+            if (_onlineRecognizer is null || !_onlineChannels.TryGetValue(source, out var ch))
+                return false;
+
+            int targetAlnum = ch.TurnBoundaryAlnumCount;
+            if (targetAlnum <= 0)
+                return false;
+
+            string fullRaw = _onlineRecognizer.GetResult(ch.Stream).Text ?? string.Empty;
+            string activeRaw = SliceAfterConsumedAlnum(fullRaw, ch.ConsumedAlnumCount);
+            if (string.IsNullOrWhiteSpace(activeRaw))
+                return false;
+
+            int totalAlnum = CountAlnum(activeRaw);
+            if (targetAlnum >= totalAlnum)
+                return false;
+
+            int splitIdx = FindCleanTurnSplitIndex(activeRaw, targetAlnum);
+            if (splitIdx <= 0 || splitIdx >= activeRaw.Length)
+                return false;
+
+            string completedRaw = activeRaw[..splitIdx];
+            string remainderRaw = activeRaw[splitIdx..];
+            bool hasNativePunct = _loadedFiles?.HasNativePunctuationAndCasing ?? false;
+
+            string completedFormatted = FormatOnlineLineDelta(
+                completedRaw,
+                hasNativePunct,
+                isContinuationLine: ch.HasCommittedAnyLine);
+            string remainderFormatted = FormatOnlineLineDelta(
+                remainderRaw,
+                hasNativePunct,
+                isContinuationLine: true);
+
+            if (string.IsNullOrEmpty(completedFormatted) || string.IsNullOrEmpty(remainderFormatted))
+                return false;
+
+            ch.ConsumedAlnumCount += CountAlnum(completedRaw);
+            ch.HasCommittedAnyLine = true;
+            ch.HadPauseAwaitingSentenceEnd = false;
+            ch.PauseAlnumCount = 0;
+            ch.PendingTurnSplitTargetSample = 0;
+            ch.TurnBoundaryAlnumCount = 0;
+            ch.TurnBoundaryLocked = false;
+            ch.UnchangedTextSamples = 0;
+            ch.LastFullRawText = remainderRaw;
+            _lastFormattedText[source] = remainderFormatted;
+
+            completedText = completedFormatted;
+            remainderText = remainderFormatted;
+            return true;
+        }
+    }
+
+    private static int FindCleanTurnSplitIndex(string activeRaw, int targetAlnum)
+    {
+        // 1. Prefer snapping to a sentence-ending punctuation mark (. ? ! 。 ？ ！) within ±15 alnum chars of target
+        int bestSentenceIdx = -1;
+        int bestSentenceDist = int.MaxValue;
+        int runningAlnum = 0;
+        for (int i = 0; i < activeRaw.Length; i++)
+        {
+            char c = activeRaw[i];
+            if (char.IsLetterOrDigit(c))
+            {
+                runningAlnum++;
+                continue;
+            }
+
+            if (runningAlnum > 0 && c is '.' or '?' or '!' or '。' or '？' or '！')
+            {
+                int endExcl = i + 1;
+                while (endExcl < activeRaw.Length && activeRaw[endExcl] is '"' or '\'' or '”' or '’' or ')' or ']')
+                    endExcl++;
+
+                bool validSep = c is '。' or '？' or '！'
+                                || (endExcl < activeRaw.Length && char.IsWhiteSpace(activeRaw[endExcl]));
+                if (validSep)
+                {
+                    int dist = Math.Abs(runningAlnum - targetAlnum);
+                    if (dist <= 15 && dist < bestSentenceDist)
+                    {
+                        bestSentenceDist = dist;
+                        bestSentenceIdx = endExcl;
+                    }
+                }
+            }
+        }
+
+        if (bestSentenceIdx > 0 && bestSentenceIdx < activeRaw.Length)
+            return bestSentenceIdx;
+
+        // 2. Otherwise find the exact alnum position and snap cleanly to the nearest word boundary (never mid-word)
+        int seen = 0;
+        int idx = 0;
+        while (idx < activeRaw.Length && seen < targetAlnum)
+        {
+            if (char.IsLetterOrDigit(activeRaw[idx]))
+                seen++;
+            idx++;
+        }
+
+        if (idx > 0 && idx < activeRaw.Length && char.IsLetterOrDigit(activeRaw[idx]) && char.IsLetterOrDigit(activeRaw[idx - 1]))
+        {
+            int back = idx;
+            while (back > 0 && char.IsLetterOrDigit(activeRaw[back - 1]))
+                back--;
+            int fwd = idx;
+            while (fwd < activeRaw.Length && char.IsLetterOrDigit(activeRaw[fwd]))
+                fwd++;
+            idx = (fwd - idx) <= (idx - back) ? fwd : back;
+        }
+
+        // Keep any trailing punctuation attached to the completed turn
+        while (idx < activeRaw.Length && activeRaw[idx] is '.' or ',' or ';' or ':' or '!' or '?' or '。' or '？' or '！' or '"' or '\'' or '”' or '’' or ')' or ']')
+            idx++;
+
+        return idx;
     }
 
     public void Dispose()

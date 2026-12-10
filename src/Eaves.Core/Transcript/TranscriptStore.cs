@@ -167,6 +167,17 @@ public sealed class TranscriptStore
                     break;
                 }
             }
+
+            if (updated is null
+                && _partials[AudioSourceKind.System] is { } activePartial
+                && activePartial.Id == entryId)
+            {
+                if (activePartial.SpeakerNumber == speakerNumber && activePartial.SpeakerLabel == speakerLabel)
+                    return false;
+
+                updated = activePartial with { SpeakerNumber = speakerNumber, SpeakerLabel = speakerLabel };
+                _partials[AudioSourceKind.System] = updated;
+            }
         }
 
         if (updated is not null)
