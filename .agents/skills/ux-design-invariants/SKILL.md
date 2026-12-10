@@ -34,7 +34,8 @@ Every item below reflects an explicit user preference established during iterati
   2. Voice ID (`Voice ID off` vs `WeSpeaker · Ready / N voices`, opens Settings tab 1) — must have an unmistakable visual ON/OFF distinction (dimmed neutral when OFF; soft violet background `#24A78BFA`, violet dot `#A78BFA`, SemiBold violet-tinted text when ON).
 - **Right Side:** Live decode latency (`ms`), line count (with line + word count tooltip), and `Auto-Copy live/synced` badge when enabled.
 
-## 5. Settings Window UX
+## 5. Typography & Settings Window UX
+- **Space Grotesk UI Font:** The entire interface (`MainWindow`, captions, tooltips, flyouts, and `SettingsWindow`) uses bundled [SpaceGrotesk-Variable.ttf](file:///home/arad/scratchpad/ThirdEar/src/Eaves.App/Assets/Fonts/SpaceGrotesk-Variable.ttf) (`wght` 300–700) via `FluentTextFont`, `ContentControlThemeFontFamily` (in `App.xaml` + all `ThemeDictionaries` of `Styles.xaml`), and implicit `TextBlock`/`RichTextBlock` styles, with `Segoe UI Variable Text, Segoe UI` fallback for non-Latin scripts and `Segoe Fluent Icons` strictly preserved for icons.
 - Native WinUI 3 Fluent 2 controls throughout (`SelectorBar` 4 tabs, WinUI 3 `Button`/`ComboBox`/`Slider`/`CheckBox` — never WinForms-looking buttons).
 - Model delete trash button is sized cleanly (`34×32`, `Padding="0"`, `<FontIcon>`) so the icon is never clipped.
 - Clicking **`Apply`** saves changes and **closes** the Settings window cleanly.

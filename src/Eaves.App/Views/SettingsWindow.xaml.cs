@@ -132,7 +132,9 @@ public sealed partial class SettingsWindow : Window
     public void RefreshBackdrop()
     {
         bool isDark = App.ResolveIsDarkTheme(_settings.Theme);
-        SettingsRootGrid.RequestedTheme = App.ResolveElementTheme(_settings.Theme);
+        var elementTheme = App.ResolveElementTheme(_settings.Theme);
+        SettingsFontHost.RequestedTheme = elementTheme;
+        SettingsRootGrid.RequestedTheme = elementTheme;
         AppWindow.TitleBar.PreferredTheme = _settings.Theme switch
         {
             AppThemePreference.Dark => TitleBarTheme.Dark,

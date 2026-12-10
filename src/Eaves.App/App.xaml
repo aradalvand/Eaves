@@ -7,6 +7,17 @@
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
                 <ResourceDictionary Source="ms-appx:///Resources/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- Global Space Grotesk UI Typography (preserves SymbolThemeFontFamily / FluentIconFont for glyphs) -->
+            <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/SpaceGrotesk-Variable.ttf#Space Grotesk, Space Grotesk, Segoe UI Variable Text, Segoe UI</FontFamily>
+
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+            </Style>
+
+            <Style TargetType="RichTextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

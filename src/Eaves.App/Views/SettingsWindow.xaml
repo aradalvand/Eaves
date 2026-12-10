@@ -6,8 +6,14 @@
         xmlns:models="using:Eaves.Core.Models"
         Title="Eaves Settings">
 
-    <Grid x:Name="SettingsRootGrid"
-          PreviewKeyDown="OnSettingsPreviewKeyDown">
+    <ContentControl x:Name="SettingsFontHost"
+                    IsTabStop="False"
+                    UseSystemFocusVisuals="False"
+                    FontFamily="{StaticResource FluentTextFont}"
+                    HorizontalContentAlignment="Stretch"
+                    VerticalContentAlignment="Stretch">
+        <Grid x:Name="SettingsRootGrid"
+              PreviewKeyDown="OnSettingsPreviewKeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="36" />
             <RowDefinition Height="Auto" />
@@ -623,5 +629,6 @@
                 </StackPanel>
             </Grid>
         </Border>
-    </Grid>
+        </Grid>
+    </ContentControl>
 </Window>

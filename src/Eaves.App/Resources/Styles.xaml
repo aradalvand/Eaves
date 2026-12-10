@@ -30,6 +30,7 @@
             <SolidColorBrush x:Key="EvSourcePillOnBgBrush" Color="#24FFFFFF" />
             <SolidColorBrush x:Key="EvSourcePillOnBorderBrush" Color="#48FFFFFF" />
             <SolidColorBrush x:Key="EvMeterTrackBrush" Color="#26FFFFFF" />
+            <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/SpaceGrotesk-Variable.ttf#Space Grotesk, Space Grotesk, Segoe UI Variable Text, Segoe UI</FontFamily>
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Dark">
@@ -58,6 +59,7 @@
             <SolidColorBrush x:Key="EvSourcePillOnBgBrush" Color="#24FFFFFF" />
             <SolidColorBrush x:Key="EvSourcePillOnBorderBrush" Color="#48FFFFFF" />
             <SolidColorBrush x:Key="EvMeterTrackBrush" Color="#26FFFFFF" />
+            <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/SpaceGrotesk-Variable.ttf#Space Grotesk, Space Grotesk, Segoe UI Variable Text, Segoe UI</FontFamily>
         </ResourceDictionary>
 
         <ResourceDictionary x:Key="Light">
@@ -86,6 +88,7 @@
             <SolidColorBrush x:Key="EvSourcePillOnBgBrush" Color="#1C000000" />
             <SolidColorBrush x:Key="EvSourcePillOnBorderBrush" Color="#38000000" />
             <SolidColorBrush x:Key="EvMeterTrackBrush" Color="#20000000" />
+            <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/SpaceGrotesk-Variable.ttf#Space Grotesk, Space Grotesk, Segoe UI Variable Text, Segoe UI</FontFamily>
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
@@ -97,7 +100,7 @@
 
     <!-- Fonts -->
     <FontFamily x:Key="FluentIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
-    <FontFamily x:Key="FluentTextFont">Segoe UI Variable Text, Segoe UI</FontFamily>
+    <FontFamily x:Key="FluentTextFont">ms-appx:///Assets/Fonts/SpaceGrotesk-Variable.ttf#Space Grotesk, Space Grotesk, Segoe UI Variable Text, Segoe UI</FontFamily>
 
     <!-- Compact WinUI Header Icon Button (keeps FluentTextFont on Button so ToolTips & Flyouts never render icon glyphs) -->
     <Style x:Key="FluentIconButtonStyle" TargetType="Button">
@@ -596,6 +599,7 @@
         <Setter Property="MinWidth" Value="0" />
         <Setter Property="MinHeight" Value="0" />
         <Setter Property="Padding" Value="7,0" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
         <Setter Property="Background" Value="{ThemeResource EvSourcePillOffBgBrush}" />
         <Setter Property="BorderBrush" Value="{ThemeResource EvSubtleBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -668,6 +672,7 @@
     <Style x:Key="CaptionRowButtonStyle" TargetType="Button">
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="FontFamily" Value="{StaticResource FluentTextFont}" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="8,4" />
