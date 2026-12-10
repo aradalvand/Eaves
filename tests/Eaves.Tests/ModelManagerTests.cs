@@ -231,8 +231,9 @@ public sealed class ModelManagerTests
         Assert.True(nem35.SupportsLanguagePrompt);
 
         var pu = families.Single(f => f.FamilyId == "parakeet-unified-en-0.6b");
+        Assert.Equal("parakeet-unified-en-0.6b", families[0].FamilyId);
         Assert.Equal(3, pu.Variants.Count);
         Assert.Equal("Mode", pu.VariantSelectorLabel);
-        Assert.Equal("parakeet-unified-en-0.6b-1120ms-int8", pu.DefaultVariantId);
+        Assert.Equal("parakeet-unified-en-0.6b-560ms-int8", pu.DefaultVariantId);
     }
 }

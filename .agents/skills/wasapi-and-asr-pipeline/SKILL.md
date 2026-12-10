@@ -37,14 +37,15 @@ NAudio was completely removed because its legacy `[ComImport]` wrappers fail und
 
 A **single** loaded ONNX recognizer serves two independent streams (`System` + `Microphone`) to minimize RAM.
 
-### Recommended Default Model: NVIDIA Nemotron Speech Streaming 0.6B 560ms INT8
-Nemotron 560ms is the default because it is a **true cache-aware streaming Transducer** (RTF ~0.17 on desktop CPU, effortlessly running dual System + Mic streams with zero preview flip-flopping).
-
-### Multilingual & High-Accuracy Streaming Models (Sherpa-ONNX 2.0.4)
-- **NVIDIA Nemotron 3.5 ASR Streaming 0.6B 560ms INT8 (`SupportsLanguagePrompt = true`):** Cache-aware multilingual streaming across 32 out-of-the-box locales at RTF ~0.18–0.22. Uses the same Nemotron pipeline (`modified_beam_search` + `BlankPenalty = 0.45f` + `keep_encoder_states = 1` + 240 ms pre-warm) and supports instant live language switching via `OnlineStream.SetOption("language", code)` (`"auto"` or prompt_dictionary code like `"en"`, `"es"`, `"ja-JP"`, `"zh-CN"`).
-- **NVIDIA Parakeet Unified EN 0.6B 1120ms INT8 (`ModelType = "parakeet_unified"`):** Buffered streaming (5.6 s left context + 560 ms hop + 560 ms right context, 6.29% Open ASR WER).
-  - **CRITICAL:** Never use the `560ms` export (160 ms hop) on CPU — buffered recomputation pushes CPU RTF to ~1.91 (slower than real-time). The `1120ms` export hops 3.5× less often (RTF ~0.58 on i7-14700KF at 4 threads).
+### Recommended Default Model: NVIDIA Parakeet Unified EN 0.6B 560ms (`parakeet-unified-en-0.6b-560ms-int8`)
+- **NVIDIA Parakeet Unified EN 0.6B (`ModelType = "parakeet_unified"`):** Buffered streaming (5.6 s left context + hop + right context, top real-time English accuracy and punctuation).
+  - **560 ms (Recommended Default, 6.52% WER):** Runs at RTF ~0.47 on RTX 3050 with CUDA FP16 weights (`encoder.fp16.onnx` + FP32 decoder/joiner), ~1.15 GB VRAM, ~0.8% CPU. **Do not run 560 ms on CPU-only PCs** (buffered recomputation pushes CPU RTF to ~1.91); CPU-only users should switch Mode to `1120 ms` (RTF ~0.58 on i7-14700KF) or use Nemotron EN 560ms.
   - **CRITICAL:** In Sherpa-ONNX 2.0.4, `OnlineRecognizerTransducerNeMoParakeetUnifiedImpl` is auto-detected from ONNX metadata (leave `OnlineModelConfig.ModelType` empty), **requires `greedy_search`** (exits `-1` on `modified_beam_search`), should NOT be pre-warmed with silence (`preWarm = false`), and flushes its final partial hop cleanly when `InputFinished()` is called in `DrainFinalText`.
+  - **CUDA FP16 Rule:** Dynamic INT8 (`QUInt8`) encoders bounce to CPU on CUDA (`RTF` worse than CPU). `SherpaStreamingEngine` checks `HasGpuWeights` (`encoder.fp16.onnx`) before selecting `provider="cuda"` and automatically stays on CPU INT8 for models without FP16 GPU weights.
+
+### Low-CPU & Multilingual Streaming Models (Sherpa-ONNX 2.0.4)
+- **NVIDIA Nemotron Speech Streaming 0.6B 560ms (`nemotron-speech-0.6b-560ms-int8`):** Best low-CPU cache-aware streaming Transducer (RTF ~0.17 on desktop CPU, ~0.042 on RTX 3050 FP16) with zero preview flip-flopping.
+- **NVIDIA Nemotron 3.5 ASR Streaming 0.6B 560ms (`SupportsLanguagePrompt = true`):** Cache-aware multilingual streaming across 32 out-of-the-box locales (RTF ~0.18–0.22 CPU, ~0.057 RTX 3050 FP16). Uses the same Nemotron pipeline (`modified_beam_search` + `BlankPenalty = 0.45f` + `keep_encoder_states = 1` + 240 ms pre-warm) and supports instant live language switching via `OnlineStream.SetOption("language", code)` (`"auto"` or prompt_dictionary code like `"en"`, `"es"`, `"ja-JP"`, `"zh-CN"`).
 
 ### Critical Missed-Speech Fixes — DO NOT REGRESS
 1. **Sherpa-ONNX 2.0.4** (`org.k2fsa.sherpa.onnx` 2.0.4) — required for `keep_encoder_states` and Nemotron fixes.
