@@ -3,9 +3,60 @@ namespace Eaves.Core.Models;
 public static class AsrModelCatalog
 {
     public const string DefaultModelId = "nemotron-speech-0.6b-560ms-int8";
+    public const string DefaultStreamingLanguageCode = "auto";
     public const string SileroVadFileName = "silero_vad.onnx";
     public const string SileroVadDownloadUrl =
         "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx";
+
+    /// <summary>
+    /// Out-of-the-box languages supported by NVIDIA Nemotron 3.5 ASR Streaming 0.6B (32 locales).
+    /// Codes match the model's embedded ONNX prompt_dictionary directly.
+    /// </summary>
+    public static IReadOnlyList<StreamingLanguageOption> StreamingLanguages { get; } =
+    [
+        new StreamingLanguageOption("auto", "Auto-detect (32 languages)", "Auto"),
+        new StreamingLanguageOption("en", "English", "EN"),
+        new StreamingLanguageOption("ar", "Arabic", "AR"),
+        new StreamingLanguageOption("bg", "Bulgarian", "BG"),
+        new StreamingLanguageOption("zh-CN", "Chinese (Mandarin)", "ZH"),
+        new StreamingLanguageOption("hr", "Croatian", "HR"),
+        new StreamingLanguageOption("cs", "Czech", "CS"),
+        new StreamingLanguageOption("da", "Danish", "DA"),
+        new StreamingLanguageOption("nl", "Dutch", "NL"),
+        new StreamingLanguageOption("et", "Estonian", "ET"),
+        new StreamingLanguageOption("fi", "Finnish", "FI"),
+        new StreamingLanguageOption("fr", "French", "FR"),
+        new StreamingLanguageOption("de", "German", "DE"),
+        new StreamingLanguageOption("hi", "Hindi", "HI"),
+        new StreamingLanguageOption("hu", "Hungarian", "HU"),
+        new StreamingLanguageOption("it", "Italian", "IT"),
+        new StreamingLanguageOption("ja-JP", "Japanese", "JA"),
+        new StreamingLanguageOption("ko-KR", "Korean", "KO"),
+        new StreamingLanguageOption("nb-NO", "Norwegian (Bokmål)", "NO"),
+        new StreamingLanguageOption("pl", "Polish", "PL"),
+        new StreamingLanguageOption("pt", "Portuguese", "PT"),
+        new StreamingLanguageOption("ro", "Romanian", "RO"),
+        new StreamingLanguageOption("ru", "Russian", "RU"),
+        new StreamingLanguageOption("sk", "Slovak", "SK"),
+        new StreamingLanguageOption("es", "Spanish", "ES"),
+        new StreamingLanguageOption("sv", "Swedish", "SV"),
+        new StreamingLanguageOption("tr", "Turkish", "TR"),
+        new StreamingLanguageOption("uk", "Ukrainian", "UK"),
+        new StreamingLanguageOption("vi-VN", "Vietnamese", "VI")
+    ];
+
+    public static StreamingLanguageOption FindLanguageOrDefault(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+            return StreamingLanguages[0];
+
+        string trimmed = code.Trim();
+        return StreamingLanguages.FirstOrDefault(l =>
+                   string.Equals(l.Code, trimmed, StringComparison.OrdinalIgnoreCase))
+               ?? StreamingLanguages.FirstOrDefault(l =>
+                   l.Code.StartsWith(trimmed + "-", StringComparison.OrdinalIgnoreCase))
+               ?? StreamingLanguages[0];
+    }
 
     public static IReadOnlyList<AsrModelDescriptor> All { get; } =
     [
@@ -13,7 +64,7 @@ public static class AsrModelCatalog
             Id: "nemotron-speech-0.6b-560ms-int8",
             DisplayName: "NVIDIA Nemotron 0.6B 560ms",
             Tagline: "Recommended · True Real-Time Streaming + Punctuation",
-            Description: "Purpose-built NVIDIA cache-aware streaming 0.6B FastConformer INT8 (560 ms lookahead, 128-mel). Smooth, stable real-time captions with native punctuation and zero preview flip-flopping.",
+            Description: "Purpose-built NVIDIA cache-aware streaming 0.6B FastConformer INT8 (560 ms lookahead, 128-mel). Smooth, stable real-time English captions with native punctuation and low CPU load.",
             Architecture: AsrModelArchitecture.Transducer,
             ArchiveFolderName: "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25",
             DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25.tar.bz2",
@@ -26,6 +77,43 @@ public static class AsrModelCatalog
             JoinerFile: "joiner.int8.onnx",
             ModelType: "nemotron",
             LookaheadMs: 560),
+
+        new AsrModelDescriptor(
+            Id: "nemotron-3.5-asr-0.6b-560ms-int8",
+            DisplayName: "NVIDIA Nemotron 3.5 0.6B 560ms",
+            Tagline: "Multilingual Streaming (32 Languages) · Auto-Detect",
+            Description: "NVIDIA Nemotron 3.5 cache-aware streaming 0.6B FastConformer INT8 (560 ms). True low-latency real-time streaming across 32 languages with automatic language detection or language pinning.",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2",
+            ApproximateDownloadBytes: 475_271_763,
+            LatencyBadge: "32 Langs · 560 ms",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "nemotron",
+            LookaheadMs: 560,
+            SupportsLanguagePrompt: true),
+
+        new AsrModelDescriptor(
+            Id: "parakeet-unified-en-0.6b-1120ms-int8",
+            DisplayName: "NVIDIA Parakeet Unified 0.6B 1.1s",
+            Tagline: "Highest-Accuracy English Streaming (6.29% WER)",
+            Description: "NVIDIA Parakeet Unified 0.6B INT8 buffered streaming (1.12 s latency, 5.6 s context). Highest English streaming accuracy with native punctuation; heavier CPU load than Nemotron (best on fast CPUs).",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-1120ms",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-1120ms.tar.bz2",
+            ApproximateDownloadBytes: 501_356_335,
+            LatencyBadge: "Max Accuracy · 1.1s",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "parakeet_unified",
+            LookaheadMs: 1120),
 
         new AsrModelDescriptor(
             Id: "nemotron-speech-0.6b-160ms-int8",

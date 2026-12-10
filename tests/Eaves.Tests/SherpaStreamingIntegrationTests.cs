@@ -637,6 +637,124 @@ public sealed class SherpaStreamingIntegrationTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    public async Task RealNemotron35MultilingualStreamsAutoAndLivePinnedLanguagesFast()
+    {
+        var modelsRoot = ResolveTestModelsRoot();
+        var manager = new ModelManager(modelsRoot);
+        var model = AsrModelCatalog.FindOrDefault("nemotron-3.5-asr-0.6b-560ms-int8");
+        var files = manager.ResolveInstalledModel(model);
+        if (files is null)
+        {
+            output.WriteLine("Skipping live Nemotron 3.5 test: model not pre-cached in scratch.");
+            return;
+        }
+
+        using var engine = new SherpaStreamingEngine();
+        await engine.LoadModelAsync(files, numThreads: 4, endpointTrailingSilenceSeconds: 0.85f, streamingLanguage: "auto");
+        Assert.True(engine.SupportsStreamingLanguage);
+        Assert.False(engine.UsesInternalVad);
+
+        string StreamWav(string wavPath)
+        {
+            var (pcm, fmt, dur) = LoadWav(wavPath);
+            var samples = new AudioResampler { EnableAutoGain = false }.Process(pcm, fmt).Samples;
+            var sw = Stopwatch.StartNew();
+            var lines = new List<string>();
+            for (int pos = 0; pos < samples.Length; pos += 1280)
+            {
+                var step = engine.ProcessAudio(AudioSourceKind.System, samples.AsSpan(pos, Math.Min(1280, samples.Length - pos)).ToArray());
+                if (step.IsEndpoint && !string.IsNullOrWhiteSpace(step.Text))
+                    lines.Add(step.Text);
+            }
+            string tail = engine.DrainFinalText(AudioSourceKind.System);
+            if (!string.IsNullOrWhiteSpace(tail))
+                lines.Add(tail);
+            sw.Stop();
+            double rtf = sw.Elapsed.TotalSeconds / Math.Max(0.1, dur);
+            string text = string.Join(" ", lines);
+            output.WriteLine($"Nemotron 3.5 [{Path.GetFileName(wavPath)}] ({dur:F2}s, RTF={rtf:F3}): \"{text}\"");
+            Assert.True(rtf < 0.5, $"Expected fast cache-aware RTF < 0.5, got {rtf:F3}");
+            return text;
+        }
+
+        // Auto-detect across Spanish, German, and Mandarin without changing any setting
+        string esAuto = StreamWav(Path.Combine(files.DirectoryPath, "test_wavs", "es.wav"));
+        Assert.Contains("país", esAuto, StringComparison.OrdinalIgnoreCase);
+
+        string deAuto = StreamWav(Path.Combine(files.DirectoryPath, "test_wavs", "de.wav"));
+        Assert.Contains("Wurst", deAuto, StringComparison.OrdinalIgnoreCase);
+
+        string zhAuto = StreamWav(Path.Combine(files.DirectoryPath, "test_wavs", "zh.wav"));
+        Assert.Contains("国家", zhAuto, StringComparison.Ordinal);
+
+        // Live runtime language pinning (zero model reload!)
+        engine.SetStreamingLanguage("fr");
+        string frPinned = StreamWav(Path.Combine(files.DirectoryPath, "test_wavs", "fr.wav"));
+        Assert.Contains("pays", frPinned, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task RealParakeetUnified1120msStreamsHighAccuracyEnglishAndPreservesTurns()
+    {
+        var modelsRoot = ResolveTestModelsRoot();
+        var manager = new ModelManager(modelsRoot);
+        var model = AsrModelCatalog.FindOrDefault("parakeet-unified-en-0.6b-1120ms-int8");
+        var files = manager.ResolveInstalledModel(model);
+        if (files is null)
+        {
+            output.WriteLine("Skipping live Parakeet Unified 1120ms test: model not pre-cached in scratch.");
+            return;
+        }
+
+        using var engine = new SherpaStreamingEngine();
+        await engine.LoadModelAsync(files, numThreads: 4, endpointTrailingSilenceSeconds: 0.85f);
+        Assert.False(engine.UsesInternalVad);
+        Assert.False(engine.SupportsStreamingLanguage);
+
+        // 1. Primary test wav (Phoebe / old portrait)
+        string wav0 = Path.Combine(files.DirectoryPath, "test_wavs", "0.wav");
+        var (pcm0, fmt0, dur0) = LoadWav(wav0);
+        var samples0 = new AudioResampler { EnableAutoGain = false }.Process(pcm0, fmt0).Samples;
+
+        var sw = Stopwatch.StartNew();
+        var lines0 = new List<string>();
+        for (int pos = 0; pos < samples0.Length; pos += 1280)
+        {
+            var step = engine.ProcessAudio(AudioSourceKind.System, samples0.AsSpan(pos, Math.Min(1280, samples0.Length - pos)).ToArray());
+            if (step.IsEndpoint && !string.IsNullOrWhiteSpace(step.Text))
+                lines0.Add(step.Text);
+        }
+        string tail0 = engine.DrainFinalText(AudioSourceKind.System);
+        if (!string.IsNullOrWhiteSpace(tail0))
+            lines0.Add(tail0);
+        sw.Stop();
+
+        double rtf0 = sw.Elapsed.TotalSeconds / dur0;
+        string text0 = string.Join(" ", lines0);
+        output.WriteLine($"Parakeet Unified 1120ms ({dur0:F2}s, RTF={rtf0:F3}): \"{text0}\"");
+        Assert.Contains("turning away her eyes", text0, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("old portrait", text0, StringComparison.OrdinalIgnoreCase);
+        Assert.True(char.IsUpper(text0[0]), $"Expected uppercase sentence start, got: \"{text0}\"");
+        Assert.True(rtf0 < 0.9, $"Expected real-time streaming RTF < 0.9, got {rtf0:F3}");
+
+        // 2. If Nemotron 560ms test wavs are also cached, verify multi-turn boundary & cold-start recall
+        var nemFiles = manager.ResolveInstalledModel(AsrModelCatalog.FindOrDefault("nemotron-speech-0.6b-560ms-int8"));
+        if (nemFiles is not null)
+        {
+            var (pn, fn, _) = LoadWav(Path.Combine(nemFiles.DirectoryPath, "test_wavs", "0.wav"));
+            var wavN = new AudioResampler { EnableAutoGain = false }.Process(pn, fn).Samples;
+            var wordAfter = wavN.AsSpan((int)(0.36 * 16000), (int)(0.42 * 16000)).ToArray();
+
+            engine.ResetStream(AudioSourceKind.Microphone);
+            for (int pos = 0; pos < wordAfter.Length; pos += 1280)
+                engine.ProcessAudio(AudioSourceKind.Microphone, wordAfter.AsSpan(pos, Math.Min(1280, wordAfter.Length - pos)).ToArray());
+            string cold = engine.DrainFinalText(AudioSourceKind.Microphone);
+            output.WriteLine($"Parakeet Unified 1120ms cold 0ms 'After': \"{cold}\"");
+            Assert.Contains("After", cold, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     private sealed class InlineFakeCaptureSource(AudioSourceKind kind) : IAudioCaptureSource
     {
         public AudioSourceKind SourceKind => kind;

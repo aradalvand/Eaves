@@ -20,6 +20,11 @@ public static class AsrModelArchitectureExtensions
             or AsrModelArchitecture.OfflineWhisper;
 }
 
+public sealed record StreamingLanguageOption(
+    string Code,
+    string DisplayName,
+    string ShortBadge);
+
 public sealed record AsrModelDescriptor(
     string Id,
     string DisplayName,
@@ -41,7 +46,8 @@ public sealed record AsrModelDescriptor(
     string? MoonshineUncachedDecoderFile = null,
     string? MoonshineCachedDecoderFile = null,
     string ModelType = "",
-    int LookaheadMs = 160)
+    int LookaheadMs = 160,
+    bool SupportsLanguagePrompt = false)
 {
     public string FormattedSize => ApproximateDownloadBytes >= 1024 * 1024 * 1024
         ? $"{ApproximateDownloadBytes / (1024.0 * 1024.0 * 1024.0):F2} GB"
@@ -64,7 +70,8 @@ public sealed record AsrModelFiles(
     string? MoonshineCachedDecoderPath = null,
     string? SileroVadPath = null,
     string ModelType = "",
-    int LookaheadMs = 160)
+    int LookaheadMs = 160,
+    bool SupportsLanguagePrompt = false)
 {
     public bool AllRequiredFilesExist()
     {

@@ -218,7 +218,8 @@ public sealed class ModelManager
                 JoinerPath: Path.Combine(dir, model.JoinerFile!),
                 SileroVadPath: vadPath,
                 ModelType: model.ModelType,
-                LookaheadMs: model.LookaheadMs),
+                LookaheadMs: model.LookaheadMs,
+                SupportsLanguagePrompt: model.SupportsLanguagePrompt),
 
             AsrModelArchitecture.OfflineMoonshine => new AsrModelFiles(
                 DisplayName: model.DisplayName,
@@ -313,11 +314,28 @@ public sealed class ModelManager
 
         if (encoder is not null && decoder is not null && joiner is not null)
         {
+            bool isParakeetUnifiedStreaming = isParakeet
+                && folderName.Contains("unified", StringComparison.OrdinalIgnoreCase)
+                && folderName.Contains("streaming", StringComparison.OrdinalIgnoreCase)
+                && !folderName.Contains("non-streaming", StringComparison.OrdinalIgnoreCase);
+            bool isNemotronMultilingual = isNemotron
+                && (folderName.Contains("3.5", StringComparison.OrdinalIgnoreCase)
+                    || folderName.Contains("multilingual", StringComparison.OrdinalIgnoreCase));
+
             bool hasPunct = isParakeet || isNemotron || TokensContainPunctuation(tokens);
             int featDim = (isParakeet || isNemotron) ? 128 : 80;
-            var arch = isParakeet ? AsrModelArchitecture.OfflineNemoTransducer : AsrModelArchitecture.Transducer;
-            string modelType = isParakeet ? "nemo_transducer" : (isNemotron ? "nemotron" : "");
-            int lookahead = isNemotron && folderName.Contains("560ms", StringComparison.OrdinalIgnoreCase) ? 560 : 160;
+            var arch = isParakeetUnifiedStreaming
+                ? AsrModelArchitecture.Transducer
+                : (isParakeet ? AsrModelArchitecture.OfflineNemoTransducer : AsrModelArchitecture.Transducer);
+            string modelType = isParakeetUnifiedStreaming
+                ? "parakeet_unified"
+                : (isParakeet ? "nemo_transducer" : (isNemotron ? "nemotron" : ""));
+            int lookahead = folderName.Contains("1120ms", StringComparison.OrdinalIgnoreCase) ? 1120
+                : folderName.Contains("560ms", StringComparison.OrdinalIgnoreCase) ? 560
+                : folderName.Contains("320ms", StringComparison.OrdinalIgnoreCase) ? 320
+                : folderName.Contains("240ms", StringComparison.OrdinalIgnoreCase) ? 240
+                : folderName.Contains("80ms", StringComparison.OrdinalIgnoreCase) ? 80
+                : 160;
             return new AsrModelFiles(
                 DisplayName: string.IsNullOrWhiteSpace(folderName) ? "Custom Transducer" : folderName,
                 Architecture: arch,
@@ -329,7 +347,8 @@ public sealed class ModelManager
                 DecoderPath: decoder,
                 JoinerPath: joiner,
                 ModelType: modelType,
-                LookaheadMs: lookahead);
+                LookaheadMs: lookahead,
+                SupportsLanguagePrompt: isNemotronMultilingual);
         }
 
         if (isWhisper && encoder is not null && decoder is not null)

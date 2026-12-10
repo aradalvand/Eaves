@@ -25,6 +25,7 @@ public sealed class AppSettings
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
     public string SelectedModelId { get; set; } = AsrModelCatalog.DefaultModelId;
+    public string StreamingLanguage { get; set; } = AsrModelCatalog.DefaultStreamingLanguageCode;
     public string? CustomModelDirectory { get; set; }
 
     public bool CaptureSystemAudio { get; set; } = true;
@@ -81,6 +82,7 @@ public sealed class AppSettings
 
         if (string.IsNullOrWhiteSpace(SelectedModelId))
             SelectedModelId = AsrModelCatalog.DefaultModelId;
+        StreamingLanguage = AsrModelCatalog.FindLanguageOrDefault(StreamingLanguage).Code;
         if (string.IsNullOrWhiteSpace(SystemDeviceId))
             SystemDeviceId = AudioDeviceInfo.DefaultDeviceId;
         if (string.IsNullOrWhiteSpace(MicrophoneDeviceId))

@@ -198,7 +198,11 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
     private OfflineRecognizer? _offlineRecognizer;
     private AsrModelFiles? _loadedFiles;
     private bool _onlineIsNemotron;
+    private bool _onlineIsParakeetUnified;
+    private bool _onlineSupportsLanguagePrompt;
+    private string _streamingLanguage = AsrModelCatalog.DefaultStreamingLanguageCode;
     private int _onlineUserPauseSamples = AudioResampler.TargetSampleRate * 85 / 100;
+    private int _onlineFullAcousticUnchangedSamples = AudioResampler.TargetSampleRate * 32 / 100;
     private int _onlineLineSplitSamples = AudioResampler.TargetSampleRate;
     private int _onlineQuietSplitSamples = AudioResampler.TargetSampleRate * 85 / 100;
     private int _onlineLookaheadHoldSamples = AudioResampler.TargetSampleRate * 90 / 100;
@@ -213,6 +217,11 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
     public bool UsesInternalVad
     {
         get { lock (_sync) return _offlineRecognizer is not null; }
+    }
+
+    public bool SupportsStreamingLanguage
+    {
+        get { lock (_sync) return _onlineSupportsLanguagePrompt; }
     }
 
     public string? LoadedModelName
@@ -248,12 +257,15 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         AsrModelFiles modelFiles,
         int numThreads = 0,
         float endpointTrailingSilenceSeconds = 0.85f,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? streamingLanguage = null)
     {
         ArgumentNullException.ThrowIfNull(modelFiles);
 
         if (!modelFiles.AllRequiredFilesExist())
             throw new FileNotFoundException($"One or more required model files are missing in '{modelFiles.DirectoryPath}'.");
+
+        string resolvedLang = AsrModelCatalog.FindLanguageOrDefault(streamingLanguage ?? _streamingLanguage).Code;
 
         return Task.Run(() =>
         {
@@ -271,17 +283,38 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             }
             else
             {
-                LoadOnlineModelSync(modelFiles, threads, endpointTrailingSilenceSeconds, cancellationToken);
+                LoadOnlineModelSync(modelFiles, threads, endpointTrailingSilenceSeconds, resolvedLang, cancellationToken);
             }
         }, cancellationToken);
+    }
+
+    public void SetStreamingLanguage(string? languageCode)
+    {
+        string normalized = AsrModelCatalog.FindLanguageOrDefault(languageCode).Code;
+        lock (_sync)
+        {
+            _streamingLanguage = normalized;
+            if (_onlineRecognizer is not null && _onlineSupportsLanguagePrompt)
+            {
+                foreach (var ch in _onlineChannels.Values)
+                    ch.Stream.SetOption("language", normalized);
+            }
+        }
     }
 
     private void LoadOnlineModelSync(
         AsrModelFiles modelFiles,
         int threads,
         float endpointTrailingSilenceSeconds,
+        string streamingLanguage,
         CancellationToken cancellationToken)
     {
+        bool isNemotron = modelFiles.Architecture == AsrModelArchitecture.Transducer
+                          && string.Equals(modelFiles.ModelType, "nemotron", StringComparison.OrdinalIgnoreCase);
+        bool isParakeetUnified = modelFiles.Architecture == AsrModelArchitecture.Transducer
+                                 && string.Equals(modelFiles.ModelType, "parakeet_unified", StringComparison.OrdinalIgnoreCase);
+        bool supportsLanguagePrompt = isNemotron && modelFiles.SupportsLanguagePrompt;
+
         var config = new OnlineRecognizerConfig();
         config.FeatConfig.SampleRate = AudioResampler.TargetSampleRate;
         config.FeatConfig.FeatureDim = modelFiles.FeatureDim > 0 ? modelFiles.FeatureDim : 80;
@@ -290,7 +323,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         config.ModelConfig.Provider = "cpu";
         config.ModelConfig.Debug = 0;
 
-        if (!string.IsNullOrWhiteSpace(modelFiles.ModelType))
+        // Parakeet Unified is auto-detected by Sherpa-ONNX from ONNX metadata (streaming_model_type).
+        if (!string.IsNullOrWhiteSpace(modelFiles.ModelType) && !isParakeetUnified)
             config.ModelConfig.ModelType = modelFiles.ModelType;
 
         switch (modelFiles.Architecture)
@@ -307,20 +341,19 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
                 throw new NotSupportedException($"Unsupported online model architecture: {modelFiles.Architecture}");
         }
 
-        bool isNemotron = modelFiles.Architecture == AsrModelArchitecture.Transducer
-                          && string.Equals(modelFiles.ModelType, "nemotron", StringComparison.OrdinalIgnoreCase);
-
         if (isNemotron)
         {
-            // For Nemotron streaming RNN-T: modified_beam_search (4 paths) + BlankPenalty=0.45 rescues short
-            // 1-syllable words that greedy_search drops to <blk> (0/30 -> 25/30 on crisp 340 ms words) with
-            // virtually identical CPU RTF and 0 noise hallucinations.
+            // For Nemotron streaming RNN-T (EN & 3.5 Multilingual): modified_beam_search (4 paths) +
+            // BlankPenalty=0.45 rescues short 1-syllable words that greedy_search drops to <blk>
+            // (0/30 -> 25/30 on crisp 340 ms words) with virtually identical CPU RTF and 0 noise hallucinations.
             config.DecodingMethod = "modified_beam_search";
             config.MaxActivePaths = 4;
             config.BlankPenalty = NemotronBlankPenalty;
         }
         else
         {
+            // Parakeet Unified streaming (sherpa-onnx 2.0.4) requires greedy_search and already achieves
+            // 100% cold-start and isolated-word recall without blank penalty.
             config.DecodingMethod = "greedy_search";
         }
 
@@ -328,11 +361,13 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         // We manage line splits explicitly using per-stream keep_encoder_states=1 so Reset() preserves 100%
         // of Nemotron's FastConformer attention/conv cache AND all unprocessed lookahead audio frames, while
         // resetting only the 2-layer LSTM decoder + token buffer (preventing O(N) memory growth and decoder bleed).
+        // For Parakeet Unified, Sherpa-ONNX's Reset() automatically retains buffered audio & predictor state.
         config.EnableEndpoint = 0;
 
+        string? streamLang = supportsLanguagePrompt ? streamingLanguage : null;
         var newRecognizer = new OnlineRecognizer(config);
-        var sysChannel = new OnlineChannelState(CreateConfiguredOnlineStream(newRecognizer, preWarm: isNemotron));
-        var micChannel = new OnlineChannelState(CreateConfiguredOnlineStream(newRecognizer, preWarm: isNemotron));
+        var sysChannel = new OnlineChannelState(CreateConfiguredOnlineStream(newRecognizer, preWarm: isNemotron, language: streamLang));
+        var micChannel = new OnlineChannelState(CreateConfiguredOnlineStream(newRecognizer, preWarm: isNemotron, language: streamLang));
 
         if (cancellationToken.IsCancellationRequested)
         {
@@ -344,6 +379,12 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
 
         int lookaheadMs = modelFiles.LookaheadMs > 0 ? modelFiles.LookaheadMs : 160;
         float clampedPauseSec = Math.Clamp(endpointTrailingSilenceSeconds, 0.40f, 3.0f);
+        // For buffered long-lookahead models (Parakeet Unified 1120 ms, 560 ms hop), ensure pause wait covers
+        // at least one hop so final words finish decoding before committing a new line item.
+        float effectiveUserPauseSec = isParakeetUnified
+            ? Math.Max(clampedPauseSec, (lookaheadMs / 1000f) * 0.90f)
+            : clampedPauseSec;
+        int fullAcousticUnchangedMs = isParakeetUnified ? Math.Max(560, lookaheadMs / 2) : 320;
         // When acoustically quiet, commit right at user's pause setting (+ tiny lookahead margin for 560ms).
         // When background noise prevents quiet detection, wait slightly longer than lookahead + 450ms so
         // consecutive 560ms chunks never prematurely split mid-sentence.
@@ -361,7 +402,11 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             _onlineRecognizer = newRecognizer;
             _loadedFiles = modelFiles;
             _onlineIsNemotron = isNemotron;
-            _onlineUserPauseSamples = (int)(clampedPauseSec * AudioResampler.TargetSampleRate);
+            _onlineIsParakeetUnified = isParakeetUnified;
+            _onlineSupportsLanguagePrompt = supportsLanguagePrompt;
+            _streamingLanguage = streamingLanguage;
+            _onlineUserPauseSamples = (int)(effectiveUserPauseSec * AudioResampler.TargetSampleRate);
+            _onlineFullAcousticUnchangedSamples = AudioResampler.TargetSampleRate * fullAcousticUnchangedMs / 1000;
             _onlineQuietSplitSamples = (int)(quietSplitSec * AudioResampler.TargetSampleRate);
             _onlineLineSplitSamples = (int)(noisySplitSec * AudioResampler.TargetSampleRate);
             _onlineLookaheadHoldSamples = AudioResampler.TargetSampleRate * lookaheadHoldMs / 1000;
@@ -370,11 +415,13 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         }
     }
 
-    private static OnlineStream CreateConfiguredOnlineStream(OnlineRecognizer recognizer, bool preWarm)
+    private static OnlineStream CreateConfiguredOnlineStream(OnlineRecognizer recognizer, bool preWarm, string? language = null)
     {
         var stream = recognizer.CreateStream();
         // sherpa-onnx 2.0.4 (PR #4305): keep encoder cache across decoder resets so opening words are never dropped
         stream.SetOption("keep_encoder_states", "1");
+        if (!string.IsNullOrWhiteSpace(language))
+            stream.SetOption("language", language);
         // For Nemotron: pre-warm frame-0 causal conv context so speech starting at t = 0 ms (typical on WASAPI Loopback) is never missed
         if (preWarm)
             stream.AcceptWaveform(AudioResampler.TargetSampleRate, PreWarmSilence240ms);
@@ -577,7 +624,7 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             // and the final word has already decoded (no double-counting Nemotron's 560 ms lookahead),
             // OR on steady text pause when background noise prevents acoustic silence detection.
             bool fullAcousticPause = ch.AcousticSilenceSamples >= _onlineUserPauseSamples
-                                     && ch.UnchangedTextSamples >= AudioResampler.TargetSampleRate * 32 / 100;
+                                     && ch.UnchangedTextSamples >= _onlineFullAcousticUnchangedSamples;
             bool quietPause = ch.AcousticSilenceSamples >= AudioResampler.TargetSampleRate * 45 / 100
                               && ch.UnchangedTextSamples >= _onlineQuietSplitSamples;
             bool steadyPause = ch.UnchangedTextSamples >= _onlineLineSplitSamples;
@@ -636,8 +683,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         if (formatted.Length == 0)
             return string.Empty;
 
-        // Ensure every new line item begins with an uppercase letter when continuing a continuous stream
-        if (isContinuationLine && char.IsLower(formatted[0]))
+        // Ensure every line item begins with an uppercase letter when script supports casing
+        if (char.IsLower(formatted[0]))
             formatted = char.ToUpperInvariant(formatted[0]) + formatted[1..];
 
         return formatted;
@@ -980,10 +1027,14 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             if (_onlineRecognizer is not null && _onlineChannels.TryGetValue(source, out var onlineCh))
             {
                 var onlineStream = onlineCh.Stream;
-                int flushMs = Math.Max(700, (_loadedFiles?.LookaheadMs ?? 160) + 560);
+                int flushMs = _onlineIsParakeetUnified
+                    ? Math.Max(560, (_loadedFiles?.LookaheadMs ?? 1120) / 2)
+                    : Math.Max(700, (_loadedFiles?.LookaheadMs ?? 160) + 560);
                 onlineStream.AcceptWaveform(
                     AudioResampler.TargetSampleRate,
                     new float[AudioResampler.TargetSampleRate * flushMs / 1000]);
+                if (_onlineIsParakeetUnified)
+                    onlineStream.InputFinished();
                 while (_onlineRecognizer.IsReady(onlineStream))
                     _onlineRecognizer.Decode(onlineStream);
 
@@ -994,7 +1045,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
                     isContinuationLine: onlineCh.HasCommittedAnyLine);
 
                 // Replace with a cleanly pre-warmed stream so resuming after Pause/DeviceSwitch never hits cold 0 ms loss
-                onlineCh.ReplaceStream(CreateConfiguredOnlineStream(_onlineRecognizer, preWarm: _onlineIsNemotron));
+                string? streamLang = _onlineSupportsLanguagePrompt ? _streamingLanguage : null;
+                onlineCh.ReplaceStream(CreateConfiguredOnlineStream(_onlineRecognizer, preWarm: _onlineIsNemotron, language: streamLang));
                 _lastFormattedText[source] = string.Empty;
                 return formatted;
             }
@@ -1038,7 +1090,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         {
             if (_onlineRecognizer is not null && _onlineChannels.TryGetValue(source, out var onlineCh))
             {
-                onlineCh.ReplaceStream(CreateConfiguredOnlineStream(_onlineRecognizer, preWarm: _onlineIsNemotron));
+                string? streamLang = _onlineSupportsLanguagePrompt ? _streamingLanguage : null;
+                onlineCh.ReplaceStream(CreateConfiguredOnlineStream(_onlineRecognizer, preWarm: _onlineIsNemotron, language: streamLang));
             }
 
             if (_offlineChannels.TryGetValue(source, out var ch))
@@ -1078,6 +1131,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
 
         _loadedFiles = null;
         _onlineIsNemotron = false;
+        _onlineIsParakeetUnified = false;
+        _onlineSupportsLanguagePrompt = false;
         _smoothedDecodeMs = 0;
         _lastFormattedText[AudioSourceKind.System] = string.Empty;
         _lastFormattedText[AudioSourceKind.Microphone] = string.Empty;

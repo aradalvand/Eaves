@@ -162,6 +162,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         InferenceThreads = s.InferenceThreads;
         MinimizeToTrayOnClose = s.MinimizeToTrayOnClose;
         CustomModelDirectory = s.CustomModelDirectory ?? string.Empty;
+        SelectedStreamingLanguage = AsrModelCatalog.FindLanguageOrDefault(s.StreamingLanguage);
 
         ModelsDirectoryPath = _modelManager.ModelsRootDirectory;
         SpeakerModelInfoText = $"{SpeakerModelDescriptor.Default.DisplayName} · {SpeakerModelDescriptor.Default.FormattedSize}";
@@ -192,6 +193,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     public string ModelsDirectoryPath { get; }
     public ObservableCollection<ModelItemViewModel> Models { get; } = [];
+    public ObservableCollection<StreamingLanguageOption> StreamingLanguages { get; } = new(AsrModelCatalog.StreamingLanguages);
     public ObservableCollection<AudioDeviceInfo> SystemDevices { get; } = [];
     public ObservableCollection<AudioDeviceInfo> MicrophoneDevices { get; } = [];
     public ObservableCollection<HotkeyItemViewModel> Hotkeys { get; } = [];
@@ -202,6 +204,27 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public ObservableCollection<string> BackdropOptionLabels { get; } = ["Acrylic", "Mica", "Solid"];
     public IReadOnlyList<int> ThreadOptions { get; } = [0, 1, 2, 4, 6, 8];
     public ObservableCollection<string> ThreadOptionLabels { get; } = ["0 (Auto)", "1", "2", "4", "6", "8"];
+
+    public int SelectedStreamingLanguageIndex
+    {
+        get
+        {
+            for (int i = 0; i < StreamingLanguages.Count; i++)
+            {
+                if (string.Equals(StreamingLanguages[i].Code, SelectedStreamingLanguage.Code, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+            return 0;
+        }
+        set
+        {
+            if (value >= 0 && value < StreamingLanguages.Count && !ReferenceEquals(SelectedStreamingLanguage, StreamingLanguages[value]))
+            {
+                SelectedStreamingLanguage = StreamingLanguages[value];
+                OnPropertyChanged();
+            }
+        }
+    }
 
     public int SelectedSystemDeviceIndex
     {
@@ -278,6 +301,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         return -1;
     }
 
+    [ObservableProperty] public partial StreamingLanguageOption SelectedStreamingLanguage { get; set; } = AsrModelCatalog.StreamingLanguages[0];
     [ObservableProperty] public partial AudioDeviceInfo? SelectedSystemDevice { get; set; }
     [ObservableProperty] public partial AudioDeviceInfo? SelectedMicrophoneDevice { get; set; }
     [ObservableProperty] public partial AppThemePreference SelectedTheme { get; set; }
@@ -472,6 +496,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             }
 
             CustomModelDirectory = string.Empty;
+            _mainVm.Settings.StreamingLanguage = SelectedStreamingLanguage.Code;
             await _mainVm.SwitchModelAsync(item.Descriptor);
 
             if (_mainVm.IsModelLoaded)
@@ -612,6 +637,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         s.EndpointTrailingSilenceSeconds = (float)EndpointTrailingSilence;
         s.InferenceThreads = InferenceThreads;
         s.MinimizeToTrayOnClose = MinimizeToTrayOnClose;
+        s.StreamingLanguage = SelectedStreamingLanguage.Code;
 
         if (SelectedSystemDevice is not null)
             s.SystemDeviceId = SelectedSystemDevice.Id;

@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:Eaves.App.ViewModels"
         xmlns:audio="using:Eaves.Core.Audio"
+        xmlns:models="using:Eaves.Core.Models"
         Title="Eaves Settings">
 
     <Grid x:Name="SettingsRootGrid"
@@ -62,11 +63,46 @@
                                FontSize="14.5"
                                FontWeight="SemiBold"
                                Margin="0,0,0,4" />
-                    <TextBlock Text="All transcription runs 100% locally on your PC. For smooth, stable real-time meetings, NVIDIA Nemotron 0.6B 560ms is recommended; Parakeet TDT v3 supports 25 European languages."
+                    <TextBlock Text="All transcription runs 100% locally on your PC. NVIDIA Nemotron 0.6B 560ms is recommended for smooth real-time English; Nemotron 3.5 streams 32 languages; Parakeet Unified 1.1s maximizes English accuracy on fast CPUs."
                                TextWrapping="Wrap"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                FontSize="12"
-                               Margin="0,0,0,12" />
+                               Margin="0,0,0,10" />
+
+                    <!-- Multilingual Streaming Language (Nemotron 3.5) -->
+                    <Border CornerRadius="8"
+                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            Padding="12,9"
+                            Margin="0,0,0,10">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="210" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="Multilingual Streaming Language"
+                                           FontWeight="SemiBold"
+                                           FontSize="12.5" />
+                                <TextBlock Text="Used by Nemotron 3.5 · Auto-detects or pins any of 32 languages"
+                                           FontSize="11"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ComboBox Grid.Column="1"
+                                      ItemsSource="{x:Bind ViewModel.StreamingLanguages}"
+                                      SelectedIndex="{x:Bind ViewModel.SelectedStreamingLanguageIndex, Mode=TwoWay}"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Center">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate x:DataType="models:StreamingLanguageOption">
+                                        <TextBlock Text="{x:Bind DisplayName}" />
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </Grid>
+                    </Border>
 
                     <ItemsControl ItemsSource="{x:Bind ViewModel.Models}">
                         <ItemsControl.ItemTemplate>

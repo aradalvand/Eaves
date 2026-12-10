@@ -49,7 +49,8 @@ public sealed class TextAndSettingsTests
                 WindowOpacity = 0.05,
                 EndpointTrailingSilenceSeconds = 0.01f,
                 IncludeLabelsWhenCopying = true,
-                SelectedModelId = "kroko-zipformer-en"
+                SelectedModelId = "kroko-zipformer-en",
+                StreamingLanguage = "ja"
             };
             settings.Hotkeys.RemoveAt(0); // Verify EnsureValid restores missing actions
 
@@ -61,6 +62,7 @@ public sealed class TextAndSettingsTests
             Assert.Equal(0.35f, loaded.EndpointTrailingSilenceSeconds);
             Assert.True(loaded.IncludeLabelsWhenCopying);
             Assert.Equal("kroko-zipformer-en", loaded.SelectedModelId);
+            Assert.Equal("ja-JP", loaded.StreamingLanguage);
             Assert.Equal(Enum.GetValues<HotkeyAction>().Length, loaded.Hotkeys.Count);
         }
         finally

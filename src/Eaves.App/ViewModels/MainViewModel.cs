@@ -430,11 +430,25 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ScheduleLiveAutoCopy(immediate: true);
     }
 
-    partial void OnActiveModelNameChanged(string value)
+    partial void OnActiveModelNameChanged(string value) => RefreshModelChipText();
+
+    private void RefreshModelChipText()
     {
-        ModelChipText = string.IsNullOrWhiteSpace(value) || value == "No model loaded"
-            ? "No model · Sherpa-ONNX"
-            : $"{value} · Sherpa-ONNX";
+        if (string.IsNullOrWhiteSpace(ActiveModelName) || ActiveModelName == "No model loaded")
+        {
+            ModelChipText = "No model · Sherpa-ONNX";
+            return;
+        }
+
+        if (_engine.SupportsStreamingLanguage)
+        {
+            var lang = AsrModelCatalog.FindLanguageOrDefault(Settings.StreamingLanguage);
+            ModelChipText = $"{ActiveModelName} ({lang.ShortBadge}) · Sherpa-ONNX";
+        }
+        else
+        {
+            ModelChipText = $"{ActiveModelName} · Sherpa-ONNX";
+        }
     }
 
     partial void OnIsSpeakerModelLoadingChanged(bool value) => RefreshStatusChips();
@@ -575,12 +589,14 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 modelFiles,
                 Settings.InferenceThreads,
                 Settings.EndpointTrailingSilenceSeconds,
-                ct);
+                ct,
+                streamingLanguage: Settings.StreamingLanguage);
 
             if (ct.IsCancellationRequested || _disposed)
                 return;
 
             ActiveModelName = modelFiles.DisplayName;
+            RefreshModelChipText();
             IsModelLoaded = true;
             StatusMessage = BuildListeningStatus();
             await EnqueueControlActionAsync(() => _coordinator.NotifyModelStateChanged());
@@ -628,6 +644,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         QuoteUtterancesWhenCopying = Settings.QuoteUtterancesWhenCopying;
         IsAutoCopyEnabled = Settings.AutoCopyEnabled;
         _speakerIdentifier.SimilarityThreshold = Settings.SpeakerSimilarityThreshold;
+        _engine.SetStreamingLanguage(Settings.StreamingLanguage);
+        RefreshModelChipText();
         if (IsVoiceDistinctionEnabled != Settings.DistinguishSystemSpeakers)
             IsVoiceDistinctionEnabled = Settings.DistinguishSystemSpeakers;
         CaptionFontSize = Settings.CaptionFontSize;
@@ -789,6 +807,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         try
         {
             _speakerIdentifier.SimilarityThreshold = Settings.SpeakerSimilarityThreshold;
+        _engine.SetStreamingLanguage(Settings.StreamingLanguage);
+        RefreshModelChipText();
 
             string? path = await Task.Run(() => _modelManager.ResolveInstalledSpeakerModel());
             if (path is null)

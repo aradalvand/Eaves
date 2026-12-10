@@ -13,6 +13,7 @@ public interface ITranscriptionEngine : IDisposable
 {
     bool IsLoaded { get; }
     bool UsesInternalVad { get; }
+    bool SupportsStreamingLanguage { get; }
     string? LoadedModelName { get; }
     bool HasNativePunctuationAndCasing { get; }
     double LastDecodeMilliseconds { get; }
@@ -21,7 +22,10 @@ public interface ITranscriptionEngine : IDisposable
         AsrModelFiles modelFiles,
         int numThreads = 0,
         float endpointTrailingSilenceSeconds = 0.85f,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? streamingLanguage = null);
+
+    void SetStreamingLanguage(string? languageCode);
 
     void Unload();
 

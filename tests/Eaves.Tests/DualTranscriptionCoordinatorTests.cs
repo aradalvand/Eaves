@@ -57,15 +57,18 @@ public sealed class DualTranscriptionCoordinatorTests
 
         public bool IsLoaded { get; private set; } = true;
         public bool UsesInternalVad => usesInternalVad;
+        public bool SupportsStreamingLanguage => false;
         public string? LoadedModelName => "FakeModel";
         public bool HasNativePunctuationAndCasing => true;
         public double LastDecodeMilliseconds => 1.0;
 
-        public Task LoadModelAsync(AsrModelFiles modelFiles, int numThreads = 0, float endpointTrailingSilenceSeconds = 0.85f, CancellationToken cancellationToken = default)
+        public Task LoadModelAsync(AsrModelFiles modelFiles, int numThreads = 0, float endpointTrailingSilenceSeconds = 0.85f, CancellationToken cancellationToken = default, string? streamingLanguage = null)
         {
             IsLoaded = true;
             return Task.CompletedTask;
         }
+
+        public void SetStreamingLanguage(string? languageCode) { }
 
         public void Unload() => IsLoaded = false;
 

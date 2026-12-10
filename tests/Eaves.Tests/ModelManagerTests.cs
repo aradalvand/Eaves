@@ -145,11 +145,54 @@ public sealed class ModelManagerTests
             var w = ModelManager.TryDetectCustomModel(whisperDir);
             Assert.NotNull(w);
             Assert.Equal(AsrModelArchitecture.OfflineWhisper, w!.Architecture);
+
+            string unifiedDir = Path.Combine(root, "sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-1120ms");
+            Directory.CreateDirectory(unifiedDir);
+            File.WriteAllText(Path.Combine(unifiedDir, "tokens.txt"), "<blk> 0\n");
+            File.WriteAllText(Path.Combine(unifiedDir, "encoder.int8.onnx"), "x");
+            File.WriteAllText(Path.Combine(unifiedDir, "decoder.int8.onnx"), "x");
+            File.WriteAllText(Path.Combine(unifiedDir, "joiner.int8.onnx"), "x");
+
+            var pu = ModelManager.TryDetectCustomModel(unifiedDir);
+            Assert.NotNull(pu);
+            Assert.Equal(AsrModelArchitecture.Transducer, pu!.Architecture);
+            Assert.Equal(128, pu.FeatureDim);
+            Assert.Equal("parakeet_unified", pu.ModelType);
+            Assert.Equal(1120, pu.LookaheadMs);
+            Assert.False(pu.SupportsLanguagePrompt);
+
+            string nem35Dir = Path.Combine(root, "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11");
+            Directory.CreateDirectory(nem35Dir);
+            File.WriteAllText(Path.Combine(nem35Dir, "tokens.txt"), "<blk> 0\n");
+            File.WriteAllText(Path.Combine(nem35Dir, "encoder.int8.onnx"), "x");
+            File.WriteAllText(Path.Combine(nem35Dir, "decoder.int8.onnx"), "x");
+            File.WriteAllText(Path.Combine(nem35Dir, "joiner.int8.onnx"), "x");
+
+            var n35 = ModelManager.TryDetectCustomModel(nem35Dir);
+            Assert.NotNull(n35);
+            Assert.Equal(AsrModelArchitecture.Transducer, n35!.Architecture);
+            Assert.Equal(128, n35.FeatureDim);
+            Assert.Equal("nemotron", n35.ModelType);
+            Assert.Equal(560, n35.LookaheadMs);
+            Assert.True(n35.SupportsLanguagePrompt);
         }
         finally
         {
             if (Directory.Exists(root))
                 Directory.Delete(root, recursive: true);
         }
+    }
+
+    [Fact]
+    public void StreamingLanguagesCatalogHasUniqueCodesAndResolvesAliases()
+    {
+        var langs = AsrModelCatalog.StreamingLanguages;
+        Assert.True(langs.Count >= 28);
+        Assert.Equal("auto", langs[0].Code);
+        Assert.Equal(langs.Count, langs.Select(l => l.Code).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal("ja-JP", AsrModelCatalog.FindLanguageOrDefault("ja").Code);
+        Assert.Equal("zh-CN", AsrModelCatalog.FindLanguageOrDefault("zh").Code);
+        Assert.Equal("es", AsrModelCatalog.FindLanguageOrDefault("ES").Code);
+        Assert.Equal("auto", AsrModelCatalog.FindLanguageOrDefault("nonexistent-lang").Code);
     }
 }
