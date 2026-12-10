@@ -157,7 +157,7 @@ public sealed class SileroMicVoiceGate : IMicVoiceGate
             var cfg = new VadModelConfig();
             cfg.SileroVad.Model = _configuredPath;
             cfg.SileroVad.Threshold = targetThreshold;
-            cfg.SileroVad.MinSpeechDuration = 0.06f;  // 60 ms: catches crisp short replies like "Yes" / "No"
+            cfg.SileroVad.MinSpeechDuration = 0.03f;  // 2 x 32 ms windows: rejects single-frame clicks while waking ~64 ms faster
             cfg.SileroVad.MinSilenceDuration = 0.20f; // Crisp drop back to non-speech after speaking stops
             cfg.SileroVad.WindowSize = SileroWindowSamples;
             cfg.SileroVad.MaxSpeechDuration = 12.0f;

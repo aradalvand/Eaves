@@ -782,6 +782,58 @@ public sealed class SherpaStreamingIntegrationTests(ITestOutputHelper output)
             string cold = engine.DrainFinalText(AudioSourceKind.Microphone);
             output.WriteLine($"Parakeet Unified 1120ms cold 0ms 'After': \"{cold}\"");
             Assert.Contains("After", cold, StringComparison.OrdinalIgnoreCase);
+
+            // 3. Verify waking from Silero neural MIC IDLE preserves starting phonemes (even on unvoiced 'squalid' & 'Well')
+            string? vadPath = manager.ResolveInstalledSileroVad();
+            if (vadPath is null && File.Exists("/mnt/c/Users/Arad/AppData/Local/Eaves/models/vad/silero_vad.onnx"))
+                vadPath = "/mnt/c/Users/Arad/AppData/Local/Eaves/models/vad/silero_vad.onnx";
+            if (vadPath is not null)
+            {
+                engine.ResetStream(AudioSourceKind.Microphone);
+                var fakeSys = new InlineFakeCaptureSource(AudioSourceKind.System);
+                var fakeMic = new InlineFakeCaptureSource(AudioSourceKind.Microphone);
+                var store = new TranscriptStore();
+                using var micGate = new SileroMicVoiceGate();
+                await using var coord = new DualTranscriptionCoordinator(engine, fakeSys, fakeMic, store, micVoiceGate: micGate);
+                coord.ConfigureMicVoiceGate(vadPath, 0.70f); // High sensitivity (Strict)
+                coord.ConfigureSources(false, null, true, null);
+
+                // Push 3 s of quiet room noise so Mic enters IDLE via Silero VAD
+                var rng = new Random(77);
+                for (int c = 0; c < 38; c++)
+                {
+                    var noise = new float[1280];
+                    for (int i = 0; i < noise.Length; i++) noise[i] = (float)(rng.NextDouble() * 2 - 1) * 0.002f;
+                    fakeMic.Push(noise, 0.0012f);
+                }
+                var idleDeadline = DateTime.UtcNow.AddSeconds(5);
+                while (DateTime.UtcNow < idleDeadline && !coord.IsMicIdleGated)
+                    await Task.Delay(25);
+                Assert.True(coord.IsMicIdleGated, "Mic should have entered IDLE via Silero VAD");
+
+                // Now push the exact start of "Well, I don't wish to see it any more" (leading silence + "Well...")
+                for (int pos = 0; pos < Math.Min(samples0.Length, 16000 * 4); pos += 1280)
+                {
+                    var slice = samples0.AsSpan(pos, Math.Min(1280, samples0.Length - pos)).ToArray();
+                    double ss = 0;
+                    for (int i = 0; i < slice.Length; i++) ss += slice[i] * slice[i];
+                    fakeMic.Push(slice, MathF.Sqrt((float)(ss / slice.Length)));
+                }
+                // Trailing silence to commit
+                var tailSil = new float[1280];
+                for (int c = 0; c < 25; c++)
+                    fakeMic.Push(tailSil, 0f);
+
+                var wakeDeadline = DateTime.UtcNow.AddSeconds(15);
+                while (DateTime.UtcNow < wakeDeadline && store.GetSnapshot(includePartials: true).Count == 0)
+                    await Task.Delay(50);
+                await Task.Delay(1500);
+                coord.SetPaused(true);
+
+                string wokeText = string.Join(" ", store.GetSnapshot(includePartials: true).Select(e => e.Text));
+                output.WriteLine($"Parakeet Unified wake-from-IDLE (Strict 0.70): \"{wokeText}\"");
+                Assert.StartsWith("Well", wokeText.Trim(), StringComparison.OrdinalIgnoreCase);
+            }
         }
     }
 

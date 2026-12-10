@@ -21,7 +21,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     private const float SystemIdleSilenceRmsThreshold = 0.00010f;                        // -80 dBFS: skips digital silence, never drops 1% volume speech
     private const float MicIdleSilenceRmsThreshold = 0.00035f;                           // -69 dBFS: baseline floor for dead/muted mics
     private const float MicAmbientMaxTrackRms = 0.025f;                                  // -32 dBFS cap: adapts to condenser-mic room/fan hum without masking speech
-    private const int PreRollMaxChunks = 5;                                              // 400 ms pre-speech buffer
+    private const int PreRollMaxChunks = 12;                                             // 960 ms pre-speech buffer (preserves soft unvoiced onsets + ASR context on IDLE wake)
     private const int MaxAutoRecoveryAttempts = 3;
 
     private static readonly AudioSourceKind[] AllSources = [AudioSourceKind.System, AudioSourceKind.Microphone];
@@ -668,14 +668,16 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                             // micSkipChunks (0.48–1.12 s+) already spans the model lookahead cleanly.
                             if (!hasPendingPartial && isQuietChunk)
                             {
-                                var preRoll = _idlePreRoll[AudioSourceKind.Microphone];
-                                preRoll.Enqueue(chunk.Samples16kMono);
-                                while (preRoll.Count > PreRollMaxChunks)
-                                    preRoll.Dequeue();
-
                                 _consecutiveSilentChunks[AudioSourceKind.Microphone]++;
                                 if (_consecutiveSilentChunks[AudioSourceKind.Microphone] > micSkipChunks)
                                 {
+                                    // Buffer ONLY skipped chunks so waking from IDLE replays sample-exact
+                                    // continuous audio with zero duplicated chunks and full ~1s onset pre-roll.
+                                    var preRoll = _idlePreRoll[AudioSourceKind.Microphone];
+                                    preRoll.Enqueue(chunk.Samples16kMono);
+                                    while (preRoll.Count > PreRollMaxChunks)
+                                        preRoll.Dequeue();
+
                                     SetSourceIdleGated(AudioSourceKind.Microphone, true);
                                     continue;
                                 }
@@ -714,14 +716,14 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
                         if (!hasActive && isQuietChunk)
                         {
-                            var preRoll = _idlePreRoll[AudioSourceKind.System];
-                            preRoll.Enqueue(chunk.Samples16kMono);
-                            while (preRoll.Count > PreRollMaxChunks)
-                                preRoll.Dequeue();
-
                             _consecutiveSilentChunks[AudioSourceKind.System]++;
                             if (_consecutiveSilentChunks[AudioSourceKind.System] > SystemIdleSilenceSkipChunks)
                             {
+                                var preRoll = _idlePreRoll[AudioSourceKind.System];
+                                preRoll.Enqueue(chunk.Samples16kMono);
+                                while (preRoll.Count > PreRollMaxChunks)
+                                    preRoll.Dequeue();
+
                                 SetSourceIdleGated(AudioSourceKind.System, true);
                                 continue;
                             }
