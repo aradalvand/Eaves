@@ -383,14 +383,40 @@ public sealed class SherpaStreamingIntegrationTests(ITestOutputHelper output)
         using var engine = new SherpaStreamingEngine();
         await engine.LoadModelAsync(files, numThreads: 4, endpointTrailingSilenceSeconds: 0.85f);
 
+        static int CountAlnum(string s)
+        {
+            int c = 0;
+            for (int i = 0; i < s.Length; i++)
+                if (char.IsLetterOrDigit(s[i])) c++;
+            return c;
+        }
+
         var lines = new List<string>();
+        int displayedPartialAlnum = 0;
         for (int pos = 0; pos < convo.Length; pos += 1280)
         {
             int n = Math.Min(1280, convo.Length - pos);
             var slice = convo.AsSpan(pos, n).ToArray();
             var step = engine.ProcessAudio(AudioSourceKind.Microphone, slice);
-            if (step.IsEndpoint && !string.IsNullOrWhiteSpace(step.Text))
-                lines.Add(step.Text);
+            if (step.IsEndpoint)
+            {
+                if (!string.IsNullOrWhiteSpace(step.Text))
+                {
+                    // Zero-jump invariant: already-displayed words on the current line must never jump to the next line
+                    Assert.True(
+                        CountAlnum(step.Text) >= displayedPartialAlnum,
+                        $"Endpoint yanked already-displayed text to next line: committed=\"{step.Text}\" next=\"{step.NextPartialText}\"");
+                    lines.Add(step.Text);
+                }
+
+                displayedPartialAlnum = string.IsNullOrWhiteSpace(step.NextPartialText)
+                    ? 0
+                    : CountAlnum(step.NextPartialText);
+            }
+            else if (!string.IsNullOrWhiteSpace(step.Text))
+            {
+                displayedPartialAlnum = Math.Max(displayedPartialAlnum, CountAlnum(step.Text));
+            }
         }
 
         string tail = engine.DrainFinalText(AudioSourceKind.Microphone);

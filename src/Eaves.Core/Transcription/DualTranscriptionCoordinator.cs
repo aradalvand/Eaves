@@ -721,7 +721,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                     {
                         // System audio (digital loopback): keep ultra-sensitive -80 dBFS threshold + post-AGC
                         // sub-frame check so even 1% Windows volume / whisper-quiet onsets are never skipped.
-                        bool hasActive = hasPendingPartial || hasBufferedSpeech;
+                        bool hasActive = hasBufferedSpeech || (hasPendingPartial && partialEndsSentence);
                         bool isQuietChunk = chunk.RmsLevel < SystemIdleSilenceRmsThreshold
                                             && ComputeMaxSubframeRms(chunk.Samples16kMono) < SystemIdleSilenceRmsThreshold * 2.0f;
 
