@@ -197,4 +197,29 @@ public sealed class ModelManagerTests
         Assert.Equal("es", AsrModelCatalog.FindLanguageOrDefault("ES").Code);
         Assert.Equal("auto", AsrModelCatalog.FindLanguageOrDefault("nonexistent-lang").Code);
     }
+
+    [Fact]
+    public void ModelFamiliesGroupChunkVariantsCleanlyAndPreserveAllCatalogModels()
+    {
+        var families = AsrModelCatalog.Families;
+        Assert.Equal(9, families.Count);
+        Assert.Equal(AsrModelCatalog.All.Count, families.Sum(f => f.Variants.Count));
+
+        var nemEn = families.Single(f => f.FamilyId == "nemotron-speech-en-0.6b");
+        Assert.Equal(4, nemEn.Variants.Count);
+        Assert.Equal([80, 160, 560, 1120], nemEn.Variants.Select(v => v.LookaheadMs).ToArray());
+        Assert.Equal("nemotron-speech-0.6b-560ms-int8", nemEn.DefaultVariantId);
+        Assert.False(nemEn.SupportsLanguagePrompt);
+
+        var nem35 = families.Single(f => f.FamilyId == "nemotron-3.5-asr-0.6b");
+        Assert.Equal(5, nem35.Variants.Count);
+        Assert.Equal([80, 160, 320, 560, 1120], nem35.Variants.Select(v => v.LookaheadMs).ToArray());
+        Assert.Equal("nemotron-3.5-asr-0.6b-560ms-int8", nem35.DefaultVariantId);
+        Assert.True(nem35.SupportsLanguagePrompt);
+
+        var pu = families.Single(f => f.FamilyId == "parakeet-unified-en-0.6b");
+        Assert.Equal(2, pu.Variants.Count);
+        Assert.Equal("Mode", pu.VariantSelectorLabel);
+        Assert.Equal("parakeet-unified-en-0.6b-1120ms-int8", pu.DefaultVariantId);
+    }
 }

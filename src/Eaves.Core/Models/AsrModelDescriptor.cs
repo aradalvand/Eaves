@@ -25,6 +25,20 @@ public sealed record StreamingLanguageOption(
     string DisplayName,
     string ShortBadge);
 
+public sealed record AsrModelFamily(
+    string FamilyId,
+    string DisplayName,
+    string VariantSelectorLabel,
+    IReadOnlyList<AsrModelDescriptor> Variants,
+    string DefaultVariantId)
+{
+    public bool HasMultipleVariants => Variants.Count > 1;
+    public bool SupportsLanguagePrompt => Variants.Any(v => v.SupportsLanguagePrompt);
+    public AsrModelDescriptor DefaultVariant =>
+        Variants.FirstOrDefault(v => string.Equals(v.Id, DefaultVariantId, StringComparison.OrdinalIgnoreCase))
+        ?? Variants[0];
+}
+
 public sealed record AsrModelDescriptor(
     string Id,
     string DisplayName,
@@ -48,8 +62,17 @@ public sealed record AsrModelDescriptor(
     string ModelType = "",
     int LookaheadMs = 160,
     bool SupportsLanguagePrompt = false,
-    string HuggingFaceRepoId = "")
+    string HuggingFaceRepoId = "",
+    string FamilyId = "",
+    string FamilyDisplayName = "",
+    string VariantLabel = "",
+    string VariantSelectorLabel = "Chunk",
+    bool IsFamilyDefault = false)
 {
+    public string EffectiveFamilyId => string.IsNullOrWhiteSpace(FamilyId) ? Id : FamilyId;
+    public string EffectiveFamilyDisplayName => string.IsNullOrWhiteSpace(FamilyDisplayName) ? DisplayName : FamilyDisplayName;
+    public string EffectiveVariantLabel => string.IsNullOrWhiteSpace(VariantLabel) ? LatencyBadge : VariantLabel;
+
     public string FormattedSize => ApproximateDownloadBytes >= 1024 * 1024 * 1024
         ? $"{ApproximateDownloadBytes / (1024.0 * 1024.0 * 1024.0):F2} GB"
         : $"{ApproximateDownloadBytes / (1024.0 * 1024.0):F0} MB";

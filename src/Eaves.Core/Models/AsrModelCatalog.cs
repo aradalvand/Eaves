@@ -60,11 +60,12 @@ public static class AsrModelCatalog
 
     public static IReadOnlyList<AsrModelDescriptor> All { get; } =
     [
+        // ═══ NVIDIA Nemotron Speech Streaming 0.6B (English) ═══
         new AsrModelDescriptor(
             Id: "nemotron-speech-0.6b-560ms-int8",
             DisplayName: "NVIDIA Nemotron 0.6B 560ms",
             Tagline: "Recommended · True Real-Time Streaming + Punctuation",
-            Description: "Purpose-built NVIDIA cache-aware streaming 0.6B FastConformer INT8 (560 ms lookahead, 128-mel). Smooth, stable real-time English captions with native punctuation and low CPU load.",
+            Description: "Purpose-built NVIDIA cache-aware streaming 0.6B FastConformer INT8 (128-mel). Smooth, stable real-time English captions with native punctuation and low CPU load.",
             Architecture: AsrModelArchitecture.Transducer,
             ArchiveFolderName: "sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25",
             DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25.tar.bz2",
@@ -77,13 +78,84 @@ public static class AsrModelCatalog
             JoinerFile: "joiner.int8.onnx",
             ModelType: "nemotron",
             LookaheadMs: 560,
-            HuggingFaceRepoId: "nvidia/nemotron-speech-streaming-en-0.6b"),
+            HuggingFaceRepoId: "nvidia/nemotron-speech-streaming-en-0.6b",
+            FamilyId: "nemotron-speech-en-0.6b",
+            FamilyDisplayName: "NVIDIA Nemotron 0.6B",
+            VariantLabel: "560 ms (Recommended)",
+            IsFamilyDefault: true),
 
+        new AsrModelDescriptor(
+            Id: "nemotron-speech-0.6b-160ms-int8",
+            DisplayName: "NVIDIA Nemotron 0.6B 160ms",
+            Tagline: "Ultra-Low Latency True Streaming + Punctuation",
+            Description: "NVIDIA cache-aware streaming 0.6B FastConformer INT8 (160 ms lookahead, 128-mel). Snappier word-by-word English streaming with native punctuation.",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25.tar.bz2",
+            ApproximateDownloadBytes: 463_945_198,
+            LatencyBadge: "160 ms · Stream",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "nemotron",
+            LookaheadMs: 160,
+            HuggingFaceRepoId: "nvidia/nemotron-speech-streaming-en-0.6b",
+            FamilyId: "nemotron-speech-en-0.6b",
+            FamilyDisplayName: "NVIDIA Nemotron 0.6B",
+            VariantLabel: "160 ms (Low Latency)"),
+
+        new AsrModelDescriptor(
+            Id: "nemotron-speech-0.6b-80ms-int8",
+            DisplayName: "NVIDIA Nemotron 0.6B 80ms",
+            Tagline: "Instant 80ms True Streaming + Punctuation",
+            Description: "NVIDIA cache-aware streaming 0.6B FastConformer INT8 (80 ms lookahead, 128-mel). Fastest word-by-word English response with native punctuation.",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemotron-speech-streaming-en-0.6b-80ms-int8-2026-04-25",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-80ms-int8-2026-04-25.tar.bz2",
+            ApproximateDownloadBytes: 463_945_379,
+            LatencyBadge: "80 ms · Instant",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "nemotron",
+            LookaheadMs: 80,
+            HuggingFaceRepoId: "nvidia/nemotron-speech-streaming-en-0.6b",
+            FamilyId: "nemotron-speech-en-0.6b",
+            FamilyDisplayName: "NVIDIA Nemotron 0.6B",
+            VariantLabel: "80 ms (Instant)"),
+
+        new AsrModelDescriptor(
+            Id: "nemotron-speech-0.6b-1120ms-int8",
+            DisplayName: "NVIDIA Nemotron 0.6B 1120ms",
+            Tagline: "Highest-Accuracy Cache-Aware Streaming (6.93% WER)",
+            Description: "NVIDIA cache-aware streaming 0.6B FastConformer INT8 (1.12 s lookahead, 128-mel). Highest accuracy tier on Nemotron's low-CPU cache-aware architecture.",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemotron-speech-streaming-en-0.6b-1120ms-int8-2026-04-25",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-1120ms-int8-2026-04-25.tar.bz2",
+            ApproximateDownloadBytes: 463_945_058,
+            LatencyBadge: "1.1s · High Acc",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "nemotron",
+            LookaheadMs: 1120,
+            HuggingFaceRepoId: "nvidia/nemotron-speech-streaming-en-0.6b",
+            FamilyId: "nemotron-speech-en-0.6b",
+            FamilyDisplayName: "NVIDIA Nemotron 0.6B",
+            VariantLabel: "1120 ms (Max Accuracy)"),
+
+        // ═══ NVIDIA Nemotron 3.5 ASR Streaming 0.6B (32 Languages) ═══
         new AsrModelDescriptor(
             Id: "nemotron-3.5-asr-0.6b-560ms-int8",
             DisplayName: "NVIDIA Nemotron 3.5 0.6B 560ms",
             Tagline: "Multilingual Streaming (32 Languages) · Auto-Detect",
-            Description: "NVIDIA Nemotron 3.5 cache-aware streaming 0.6B FastConformer INT8 (560 ms). True low-latency real-time streaming across 32 languages with automatic language detection or language pinning.",
+            Description: "NVIDIA Nemotron 3.5 cache-aware streaming 0.6B FastConformer INT8. True low-latency real-time streaming across 32 languages with automatic language detection or language pinning.",
             Architecture: AsrModelArchitecture.Transducer,
             ArchiveFolderName: "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11",
             DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2",
@@ -97,7 +169,34 @@ public static class AsrModelCatalog
             ModelType: "nemotron",
             LookaheadMs: 560,
             SupportsLanguagePrompt: true,
-            HuggingFaceRepoId: "nvidia/nemotron-3.5-asr-streaming-0.6b"),
+            HuggingFaceRepoId: "nvidia/nemotron-3.5-asr-streaming-0.6b",
+            FamilyId: "nemotron-3.5-asr-0.6b",
+            FamilyDisplayName: "NVIDIA Nemotron 3.5 0.6B",
+            VariantLabel: "560 ms (Recommended)",
+            IsFamilyDefault: true),
+
+        new AsrModelDescriptor(
+            Id: "nemotron-3.5-asr-0.6b-320ms-int8",
+            DisplayName: "NVIDIA Nemotron 3.5 0.6B 320ms",
+            Tagline: "Balanced Multilingual Streaming (32 Languages)",
+            Description: "NVIDIA Nemotron 3.5 cache-aware streaming 0.6B FastConformer INT8 (320 ms lookahead). Balanced responsiveness and accuracy across 32 languages.",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-320ms-int8-2026-06-11",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-320ms-int8-2026-06-11.tar.bz2",
+            ApproximateDownloadBytes: 475_272_949,
+            LatencyBadge: "32 Langs · 320 ms",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "nemotron",
+            LookaheadMs: 320,
+            SupportsLanguagePrompt: true,
+            HuggingFaceRepoId: "nvidia/nemotron-3.5-asr-streaming-0.6b",
+            FamilyId: "nemotron-3.5-asr-0.6b",
+            FamilyDisplayName: "NVIDIA Nemotron 3.5 0.6B",
+            VariantLabel: "320 ms (Balanced)"),
 
         new AsrModelDescriptor(
             Id: "nemotron-3.5-asr-0.6b-160ms-int8",
@@ -117,8 +216,58 @@ public static class AsrModelCatalog
             ModelType: "nemotron",
             LookaheadMs: 160,
             SupportsLanguagePrompt: true,
-            HuggingFaceRepoId: "nvidia/nemotron-3.5-asr-streaming-0.6b"),
+            HuggingFaceRepoId: "nvidia/nemotron-3.5-asr-streaming-0.6b",
+            FamilyId: "nemotron-3.5-asr-0.6b",
+            FamilyDisplayName: "NVIDIA Nemotron 3.5 0.6B",
+            VariantLabel: "160 ms (Low Latency)"),
 
+        new AsrModelDescriptor(
+            Id: "nemotron-3.5-asr-0.6b-80ms-int8",
+            DisplayName: "NVIDIA Nemotron 3.5 0.6B 80ms",
+            Tagline: "Instant 80ms Multilingual Streaming (32 Languages)",
+            Description: "NVIDIA Nemotron 3.5 cache-aware streaming 0.6B FastConformer INT8 (80 ms lookahead). Fastest multilingual streaming response across 32 languages.",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-80ms-int8-2026-06-11",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-80ms-int8-2026-06-11.tar.bz2",
+            ApproximateDownloadBytes: 475_274_007,
+            LatencyBadge: "32 Langs · 80 ms",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "nemotron",
+            LookaheadMs: 80,
+            SupportsLanguagePrompt: true,
+            HuggingFaceRepoId: "nvidia/nemotron-3.5-asr-streaming-0.6b",
+            FamilyId: "nemotron-3.5-asr-0.6b",
+            FamilyDisplayName: "NVIDIA Nemotron 3.5 0.6B",
+            VariantLabel: "80 ms (Instant)"),
+
+        new AsrModelDescriptor(
+            Id: "nemotron-3.5-asr-0.6b-1120ms-int8",
+            DisplayName: "NVIDIA Nemotron 3.5 0.6B 1120ms",
+            Tagline: "Max-Accuracy Multilingual Streaming (32 Languages)",
+            Description: "NVIDIA Nemotron 3.5 cache-aware streaming 0.6B FastConformer INT8 (1.12 s lookahead). Highest multilingual streaming accuracy across 32 languages.",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11.tar.bz2",
+            ApproximateDownloadBytes: 475_276_334,
+            LatencyBadge: "32 Langs · 1.1s",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "nemotron",
+            LookaheadMs: 1120,
+            SupportsLanguagePrompt: true,
+            HuggingFaceRepoId: "nvidia/nemotron-3.5-asr-streaming-0.6b",
+            FamilyId: "nemotron-3.5-asr-0.6b",
+            FamilyDisplayName: "NVIDIA Nemotron 3.5 0.6B",
+            VariantLabel: "1120 ms (Max Accuracy)"),
+
+        // ═══ NVIDIA Parakeet Unified EN 0.6B ═══
         new AsrModelDescriptor(
             Id: "parakeet-unified-en-0.6b-1120ms-int8",
             DisplayName: "NVIDIA Parakeet Unified 0.6B 1.1s",
@@ -136,27 +285,37 @@ public static class AsrModelCatalog
             JoinerFile: "joiner.int8.onnx",
             ModelType: "parakeet_unified",
             LookaheadMs: 1120,
-            HuggingFaceRepoId: "nvidia/parakeet-unified-en-0.6b"),
+            HuggingFaceRepoId: "nvidia/parakeet-unified-en-0.6b",
+            FamilyId: "parakeet-unified-en-0.6b",
+            FamilyDisplayName: "NVIDIA Parakeet Unified 0.6B",
+            VariantLabel: "1120 ms Streaming (6.29% WER)",
+            VariantSelectorLabel: "Mode",
+            IsFamilyDefault: true),
 
         new AsrModelDescriptor(
-            Id: "nemotron-speech-0.6b-160ms-int8",
-            DisplayName: "NVIDIA Nemotron 0.6B 160ms",
-            Tagline: "Ultra-Low Latency True Streaming + Punctuation",
-            Description: "NVIDIA Nemotron Speech Streaming 0.6B INT8 (160 ms lookahead, 128-mel). Snappier word-by-word streaming with native punctuation.",
-            Architecture: AsrModelArchitecture.Transducer,
-            ArchiveFolderName: "sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25",
-            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-speech-streaming-en-0.6b-160ms-int8-2026-04-25.tar.bz2",
-            ApproximateDownloadBytes: 463_945_198,
-            LatencyBadge: "160 ms · Stream",
+            Id: "parakeet-unified-en-0.6b-offline-int8",
+            DisplayName: "NVIDIA Parakeet Unified 0.6B (VAD)",
+            Tagline: "Offline Bidirectional (5.91% WER) · Silero VAD",
+            Description: "NVIDIA Parakeet Unified 0.6B INT8 non-streaming paired with Silero VAD. Lowest English WER (5.91%) with full-sentence bidirectional context and lower CPU load than buffered streaming.",
+            Architecture: AsrModelArchitecture.OfflineNemoTransducer,
+            ArchiveFolderName: "sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-non-streaming.tar.bz2",
+            ApproximateDownloadBytes: 501_350_460,
+            LatencyBadge: "VAD · 5.91% WER",
             HasNativePunctuationAndCasing: true,
             FeatureDim: 128,
             EncoderFile: "encoder.int8.onnx",
             DecoderFile: "decoder.int8.onnx",
             JoinerFile: "joiner.int8.onnx",
-            ModelType: "nemotron",
-            LookaheadMs: 160,
-            HuggingFaceRepoId: "nvidia/nemotron-speech-streaming-en-0.6b"),
+            ModelType: "nemo_transducer",
+            LookaheadMs: 0,
+            HuggingFaceRepoId: "nvidia/parakeet-unified-en-0.6b",
+            FamilyId: "parakeet-unified-en-0.6b",
+            FamilyDisplayName: "NVIDIA Parakeet Unified 0.6B",
+            VariantLabel: "Offline VAD (5.91% WER)",
+            VariantSelectorLabel: "Mode"),
 
+        // ═══ Single-Variant Models ═══
         new AsrModelDescriptor(
             Id: "parakeet-tdt-0.6b-v2-int8",
             DisplayName: "NVIDIA Parakeet TDT 0.6B v2",
@@ -266,6 +425,48 @@ public static class AsrModelCatalog
             LookaheadMs: 240,
             HuggingFaceRepoId: "Banafo/Kroko-ASR")
     ];
+
+    public static IReadOnlyList<AsrModelFamily> Families { get; } = BuildFamilies();
+
+    private static IReadOnlyList<AsrModelFamily> BuildFamilies()
+    {
+        var order = new List<string>();
+        var grouped = new Dictionary<string, List<AsrModelDescriptor>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var model in All)
+        {
+            string familyId = model.EffectiveFamilyId;
+            if (!grouped.TryGetValue(familyId, out var list))
+            {
+                list = [];
+                grouped[familyId] = list;
+                order.Add(familyId);
+            }
+            list.Add(model);
+        }
+
+        var families = new List<AsrModelFamily>(order.Count);
+        foreach (string familyId in order)
+        {
+            var variants = grouped[familyId];
+            // Sort multi-chunk variants cleanly from lowest latency to highest (with offline VAD last)
+            var orderedVariants = variants.Count > 1
+                ? variants
+                    .OrderBy(v => v.Architecture.UsesOfflineVadEngine() ? 1 : 0)
+                    .ThenBy(v => v.LookaheadMs)
+                    .ToList()
+                : variants;
+            var defaultVariant = orderedVariants.FirstOrDefault(v => v.IsFamilyDefault) ?? orderedVariants[0];
+            families.Add(new AsrModelFamily(
+                FamilyId: familyId,
+                DisplayName: defaultVariant.EffectiveFamilyDisplayName,
+                VariantSelectorLabel: defaultVariant.VariantSelectorLabel,
+                Variants: orderedVariants,
+                DefaultVariantId: defaultVariant.Id));
+        }
+
+        return families;
+    }
 
     public static AsrModelDescriptor FindOrDefault(string? id) =>
         All.FirstOrDefault(m => string.Equals(m.Id, id, StringComparison.OrdinalIgnoreCase))

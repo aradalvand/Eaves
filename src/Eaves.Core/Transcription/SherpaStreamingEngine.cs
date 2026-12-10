@@ -379,12 +379,13 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
 
         int lookaheadMs = modelFiles.LookaheadMs > 0 ? modelFiles.LookaheadMs : 160;
         float clampedPauseSec = Math.Clamp(endpointTrailingSilenceSeconds, 0.40f, 3.0f);
-        // For buffered long-lookahead models (Parakeet Unified 1120 ms, 560 ms hop), ensure pause wait covers
-        // at least one hop so final words finish decoding before committing a new line item.
-        float effectiveUserPauseSec = isParakeetUnified
+        // For long-lookahead models (>= 800 ms, e.g. 1120 ms Nemotron or Parakeet Unified), ensure pause wait
+        // covers at least one hop so final words finish decoding before committing a new line item.
+        bool isLongLookahead = lookaheadMs >= 800;
+        float effectiveUserPauseSec = isLongLookahead
             ? Math.Max(clampedPauseSec, (lookaheadMs / 1000f) * 0.90f)
             : clampedPauseSec;
-        int fullAcousticUnchangedMs = isParakeetUnified ? Math.Max(560, lookaheadMs / 2) : 320;
+        int fullAcousticUnchangedMs = isLongLookahead ? Math.Max(560, lookaheadMs / 2) : 320;
         // When acoustically quiet, commit right at user's pause setting (+ tiny lookahead margin for 560ms).
         // When background noise prevents quiet detection, wait slightly longer than lookahead + 450ms so
         // consecutive 560ms chunks never prematurely split mid-sentence.

@@ -12,17 +12,100 @@ using Windows.UI;
 
 namespace Eaves.App.ViewModels;
 
-public sealed partial class ModelItemViewModel : ObservableObject
+public sealed partial class ModelVariantOption : ObservableObject
 {
-    public ModelItemViewModel(AsrModelDescriptor descriptor, bool isInstalled, bool isSelected)
+    public ModelVariantOption(AsrModelDescriptor descriptor, bool isInstalled, bool isActive)
     {
         Descriptor = descriptor;
         IsInstalled = isInstalled;
-        IsSelected = isSelected;
+        IsActive = isActive;
     }
 
     public AsrModelDescriptor Descriptor { get; }
-    public string DisplayName => Descriptor.DisplayName;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayText))]
+    public partial bool IsInstalled { get; set; }
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayText))]
+    public partial bool IsActive { get; set; }
+
+    public string DisplayText => IsActive
+        ? $"{Descriptor.EffectiveVariantLabel} · Active"
+        : (IsInstalled ? $"{Descriptor.EffectiveVariantLabel} · Installed" : Descriptor.EffectiveVariantLabel);
+}
+
+public sealed partial class ModelItemViewModel : ObservableObject
+{
+    private readonly Action<StreamingLanguageOption>? _onLanguageChanged;
+    private int _selectedVariantIndex;
+    private int _selectedStreamingLanguageIndex;
+
+    public ModelItemViewModel(
+        AsrModelFamily family,
+        string? activeModelId,
+        bool isActiveModelLoaded,
+        IReadOnlyList<StreamingLanguageOption>? streamingLanguages = null,
+        StreamingLanguageOption? initialLanguage = null,
+        Action<StreamingLanguageOption>? onLanguageChanged = null)
+    {
+        Family = family;
+        _onLanguageChanged = onLanguageChanged;
+
+        int initialIdx = -1;
+        for (int i = 0; i < family.Variants.Count; i++)
+        {
+            var v = family.Variants[i];
+            bool active = !string.IsNullOrEmpty(activeModelId)
+                          && string.Equals(v.Id, activeModelId, StringComparison.OrdinalIgnoreCase);
+            Variants.Add(new ModelVariantOption(v, isInstalled: active && isActiveModelLoaded, isActive: active));
+            if (active)
+                initialIdx = i;
+        }
+
+        if (initialIdx < 0)
+        {
+            for (int i = 0; i < family.Variants.Count; i++)
+            {
+                if (string.Equals(family.Variants[i].Id, family.DefaultVariantId, StringComparison.OrdinalIgnoreCase))
+                {
+                    initialIdx = i;
+                    break;
+                }
+            }
+        }
+
+        _selectedVariantIndex = Math.Max(0, initialIdx);
+
+        if (family.SupportsLanguagePrompt && streamingLanguages is not null)
+        {
+            foreach (var lang in streamingLanguages)
+                StreamingLanguages.Add(lang);
+
+            if (initialLanguage is not null)
+            {
+                for (int i = 0; i < StreamingLanguages.Count; i++)
+                {
+                    if (string.Equals(StreamingLanguages[i].Code, initialLanguage.Code, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _selectedStreamingLanguageIndex = i;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    public AsrModelFamily Family { get; }
+    public ObservableCollection<ModelVariantOption> Variants { get; } = [];
+    public ObservableCollection<StreamingLanguageOption> StreamingLanguages { get; } = [];
+
+    public ModelVariantOption SelectedVariant => Variants[_selectedVariantIndex];
+    public AsrModelDescriptor Descriptor => SelectedVariant.Descriptor;
+
+    public string DisplayName => Family.DisplayName;
+    public string VariantSelectorLabel => Family.VariantSelectorLabel;
     public string Tagline => Descriptor.Tagline;
     public string Description => Descriptor.Description;
     public string SizeText => Descriptor.FormattedSize;
@@ -34,33 +117,108 @@ public sealed partial class ModelItemViewModel : ObservableObject
         ? Visibility.Collapsed
         : Visibility.Visible;
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanActivate))]
-    [NotifyPropertyChangedFor(nameof(CanDelete))]
-    [NotifyPropertyChangedFor(nameof(ActionLabel))]
-    [NotifyPropertyChangedFor(nameof(DeleteVisibility))]
-    public partial bool IsInstalled { get; set; }
+    public Visibility VariantSelectorVisibility => Family.HasMultipleVariants ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility LanguagePickerVisibility => Family.SupportsLanguagePrompt ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility InlineOptionsVisibility =>
+        (Family.HasMultipleVariants || Family.SupportsLanguagePrompt) ? Visibility.Visible : Visibility.Collapsed;
+
+    public int SelectedVariantIndex
+    {
+        get => _selectedVariantIndex;
+        set
+        {
+            if (value >= 0 && value < Variants.Count && _selectedVariantIndex != value)
+            {
+                _selectedVariantIndex = value;
+                NotifySelectedVariantPropertiesChanged();
+            }
+        }
+    }
+
+    public int SelectedStreamingLanguageIndex
+    {
+        get => _selectedStreamingLanguageIndex;
+        set
+        {
+            if (value >= 0 && value < StreamingLanguages.Count && _selectedStreamingLanguageIndex != value)
+            {
+                _selectedStreamingLanguageIndex = value;
+                OnPropertyChanged();
+                _onLanguageChanged?.Invoke(StreamingLanguages[value]);
+            }
+        }
+    }
+
+    public bool IsInstalled => SelectedVariant.IsInstalled;
+    public bool IsSelected => SelectedVariant.IsActive;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanActivate))]
     [NotifyPropertyChangedFor(nameof(CanDelete))]
-    [NotifyPropertyChangedFor(nameof(ActionLabel))]
-    public partial bool IsSelected { get; set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanActivate))]
-    [NotifyPropertyChangedFor(nameof(CanDelete))]
+    [NotifyPropertyChangedFor(nameof(CanChangeVariant))]
     [NotifyPropertyChangedFor(nameof(BusyVisibility))]
     public partial bool IsBusy { get; set; }
 
     [ObservableProperty] public partial double DownloadPercent { get; set; }
     [ObservableProperty] public partial string StatusLabel { get; set; } = string.Empty;
 
+    public bool CanChangeVariant => !IsBusy;
     public bool CanActivate => !IsBusy && !IsSelected;
     public bool CanDelete => IsInstalled && !IsSelected && !IsBusy;
     public string ActionLabel => IsSelected ? "Active ✓" : (IsInstalled ? "Use" : "Download");
     public Visibility BusyVisibility => IsBusy ? Visibility.Visible : Visibility.Collapsed;
     public Visibility DeleteVisibility => IsInstalled ? Visibility.Visible : Visibility.Collapsed;
+
+    public void UpdateInstalledStates(IReadOnlyDictionary<string, bool> installedById)
+    {
+        foreach (var v in Variants)
+        {
+            if (installedById.TryGetValue(v.Descriptor.Id, out bool installed))
+                v.IsInstalled = installed;
+        }
+        NotifySelectedVariantPropertiesChanged();
+    }
+
+    public void SetVariantInstalled(string modelId, bool installed)
+    {
+        foreach (var v in Variants)
+        {
+            if (string.Equals(v.Descriptor.Id, modelId, StringComparison.OrdinalIgnoreCase))
+                v.IsInstalled = installed;
+        }
+        NotifySelectedVariantPropertiesChanged();
+    }
+
+    public void UpdateActiveModelId(string? activeModelId)
+    {
+        foreach (var v in Variants)
+        {
+            v.IsActive = !string.IsNullOrEmpty(activeModelId)
+                         && string.Equals(v.Descriptor.Id, activeModelId, StringComparison.OrdinalIgnoreCase);
+        }
+        NotifySelectedVariantPropertiesChanged();
+    }
+
+    private void NotifySelectedVariantPropertiesChanged()
+    {
+        OnPropertyChanged(nameof(SelectedVariantIndex));
+        OnPropertyChanged(nameof(SelectedVariant));
+        OnPropertyChanged(nameof(Descriptor));
+        OnPropertyChanged(nameof(Tagline));
+        OnPropertyChanged(nameof(Description));
+        OnPropertyChanged(nameof(SizeText));
+        OnPropertyChanged(nameof(LatencyBadge));
+        OnPropertyChanged(nameof(PunctuationBadge));
+        OnPropertyChanged(nameof(HuggingFaceRepoId));
+        OnPropertyChanged(nameof(HuggingFaceUrl));
+        OnPropertyChanged(nameof(HuggingFaceVisibility));
+        OnPropertyChanged(nameof(IsInstalled));
+        OnPropertyChanged(nameof(IsSelected));
+        OnPropertyChanged(nameof(CanActivate));
+        OnPropertyChanged(nameof(CanDelete));
+        OnPropertyChanged(nameof(ActionLabel));
+        OnPropertyChanged(nameof(DeleteVisibility));
+    }
 }
 
 public sealed partial class HotkeyItemViewModel : ObservableObject
@@ -198,7 +356,6 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     public string ModelsDirectoryPath { get; }
     public ObservableCollection<ModelItemViewModel> Models { get; } = [];
-    public ObservableCollection<StreamingLanguageOption> StreamingLanguages { get; } = new(AsrModelCatalog.StreamingLanguages);
     public ObservableCollection<AudioDeviceInfo> SystemDevices { get; } = [];
     public ObservableCollection<AudioDeviceInfo> MicrophoneDevices { get; } = [];
     public ObservableCollection<HotkeyItemViewModel> Hotkeys { get; } = [];
@@ -209,27 +366,6 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public ObservableCollection<string> BackdropOptionLabels { get; } = ["Acrylic", "Mica", "Solid"];
     public IReadOnlyList<int> ThreadOptions { get; } = [0, 1, 2, 4, 6, 8];
     public ObservableCollection<string> ThreadOptionLabels { get; } = ["0 (Auto)", "1", "2", "4", "6", "8"];
-
-    public int SelectedStreamingLanguageIndex
-    {
-        get
-        {
-            for (int i = 0; i < StreamingLanguages.Count; i++)
-            {
-                if (string.Equals(StreamingLanguages[i].Code, SelectedStreamingLanguage.Code, StringComparison.OrdinalIgnoreCase))
-                    return i;
-            }
-            return 0;
-        }
-        set
-        {
-            if (value >= 0 && value < StreamingLanguages.Count && !ReferenceEquals(SelectedStreamingLanguage, StreamingLanguages[value]))
-            {
-                SelectedStreamingLanguage = StreamingLanguages[value];
-                OnPropertyChanged();
-            }
-        }
-    }
 
     public int SelectedSystemDeviceIndex
     {
@@ -356,12 +492,20 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private void SeedModels()
     {
         Models.Clear();
-        string selectedId = _mainVm.Settings.SelectedModelId;
-        foreach (var desc in AsrModelCatalog.All)
+        string? activeModelId = string.IsNullOrWhiteSpace(_mainVm.Settings.CustomModelDirectory)
+            ? _mainVm.Settings.SelectedModelId
+            : null;
+        foreach (var family in AsrModelCatalog.Families)
         {
-            bool selected = string.IsNullOrWhiteSpace(_mainVm.Settings.CustomModelDirectory)
-                            && string.Equals(desc.Id, selectedId, StringComparison.OrdinalIgnoreCase);
-            Models.Add(new ModelItemViewModel(desc, isInstalled: selected && _mainVm.IsModelLoaded, isSelected: selected));
+            Models.Add(new ModelItemViewModel(
+                family,
+                activeModelId: activeModelId,
+                isActiveModelLoaded: _mainVm.IsModelLoaded,
+                streamingLanguages: family.SupportsLanguagePrompt ? AsrModelCatalog.StreamingLanguages : null,
+                initialLanguage: SelectedStreamingLanguage,
+                onLanguageChanged: family.SupportsLanguagePrompt
+                    ? lang => SelectedStreamingLanguage = lang
+                    : null));
         }
     }
 
@@ -386,25 +530,25 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     {
         var modelTask = Task.Run(() =>
         {
-            var installedMap = new bool[AsrModelCatalog.All.Count];
-            for (int i = 0; i < AsrModelCatalog.All.Count; i++)
-                installedMap[i] = _modelManager.IsModelInstalled(AsrModelCatalog.All[i]);
+            var installedById = new Dictionary<string, bool>(AsrModelCatalog.All.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var model in AsrModelCatalog.All)
+                installedById[model.Id] = _modelManager.IsModelInstalled(model);
             bool speakerInstalled = _modelManager.IsSpeakerModelInstalled();
-            return (installedMap, speakerInstalled);
+            return (installedById, speakerInstalled);
         });
 
         var devicesTask = RefreshDevicesAsync();
 
         try
         {
-            var (installedMap, speakerInstalled) = await modelTask;
+            var (installedById, speakerInstalled) = await modelTask;
             if (!_disposed)
             {
                 _ = _dispatcherQueue.TryEnqueue(() =>
                 {
                     if (_disposed) return;
-                    for (int i = 0; i < Math.Min(installedMap.Length, Models.Count); i++)
-                        Models[i].IsInstalled = installedMap[i];
+                    foreach (var m in Models)
+                        m.UpdateInstalledStates(installedById);
 
                     SpeakerModelInfoText = speakerInstalled
                         ? $"{SpeakerModelDescriptor.Default.DisplayName} · Installed"
@@ -483,12 +627,15 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         if (item is null || item.IsBusy)
             return;
 
+        var variant = item.SelectedVariant;
+        var descriptor = variant.Descriptor;
+
         item.IsBusy = true;
-        item.StatusLabel = item.IsInstalled ? "Loading..." : "Downloading...";
+        item.StatusLabel = variant.IsInstalled ? "Loading..." : "Downloading...";
 
         try
         {
-            if (!item.IsInstalled)
+            if (!variant.IsInstalled)
             {
                 var progress = new Progress<ModelDownloadProgress>(p =>
                 {
@@ -496,25 +643,25 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                     item.StatusLabel = p.StatusText;
                 });
 
-                await _modelManager.DownloadAndInstallAsync(item.Descriptor, progress);
-                item.IsInstalled = true;
+                await _modelManager.DownloadAndInstallAsync(descriptor, progress);
+                item.SetVariantInstalled(descriptor.Id, true);
             }
 
             CustomModelDirectory = string.Empty;
             _mainVm.Settings.StreamingLanguage = SelectedStreamingLanguage.Code;
-            await _mainVm.SwitchModelAsync(item.Descriptor);
+            await _mainVm.SwitchModelAsync(descriptor);
 
             if (_mainVm.IsModelLoaded)
             {
                 foreach (var m in Models)
-                    m.IsSelected = ReferenceEquals(m, item);
+                    m.UpdateActiveModelId(descriptor.Id);
 
-                StatusNote = $"Active model: {item.DisplayName}";
+                StatusNote = $"Active model: {descriptor.DisplayName}";
             }
             else
             {
                 StatusNote = string.IsNullOrWhiteSpace(_mainVm.ErrorBanner)
-                    ? $"Could not activate {item.DisplayName}"
+                    ? $"Could not activate {descriptor.DisplayName}"
                     : _mainVm.ErrorBanner;
             }
         }
@@ -532,16 +679,21 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task DeleteModelAsync(ModelItemViewModel? item)
     {
-        if (item is null || !item.IsInstalled || item.IsSelected || item.IsBusy)
+        if (item is null || item.IsBusy)
             return;
 
+        var variant = item.SelectedVariant;
+        if (!variant.IsInstalled || variant.IsActive)
+            return;
+
+        var descriptor = variant.Descriptor;
         item.IsBusy = true;
         item.StatusLabel = "Deleting...";
         try
         {
-            await Task.Run(() => _modelManager.DeleteModel(item.Descriptor));
-            item.IsInstalled = false;
-            StatusNote = $"Deleted {item.DisplayName}";
+            await Task.Run(() => _modelManager.DeleteModel(descriptor));
+            item.SetVariantInstalled(descriptor.Id, false);
+            StatusNote = $"Deleted {descriptor.DisplayName}";
         }
         catch (Exception ex)
         {
@@ -572,7 +724,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         _mainVm.SaveSettingsQuietly();
 
         foreach (var m in Models)
-            m.IsSelected = false;
+            m.UpdateActiveModelId(null);
 
         await _mainVm.LoadModelFilesAsync(detected);
         StatusNote = $"Loaded custom model: {detected.DisplayName}";
