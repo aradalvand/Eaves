@@ -339,6 +339,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         EnableVolumeIndependentGain = s.EnableVolumeIndependentGain;
         RecentCopyWindowSeconds = s.RecentCopyWindowSeconds;
         EndpointTrailingSilence = s.EndpointTrailingSilenceSeconds;
+        MicIdleGateSensitivity = s.MicIdleGateSensitivity;
         InferenceThreads = s.InferenceThreads;
         SelectedComputeDevice = s.ComputeDevice;
         MinimizeToTrayOnClose = s.MinimizeToTrayOnClose;
@@ -520,6 +521,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(EndpointTrailingSilenceLabel))]
     public partial double EndpointTrailingSilence { get; set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MicIdleGateSensitivityLabel))]
+    public partial double MicIdleGateSensitivity { get; set; }
+
     [ObservableProperty] public partial int InferenceThreads { get; set; }
     [ObservableProperty] public partial ComputeDevicePreference SelectedComputeDevice { get; set; }
     [ObservableProperty] public partial string ComputeRuntimeStatusText { get; set; } = "Checking compute runtime...";
@@ -529,6 +534,17 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial string SpeakerModelInfoText { get; set; } = string.Empty;
 
     public string EndpointTrailingSilenceLabel => $"{EndpointTrailingSilence:F2}s";
+    public string MicIdleGateSensitivityLabel => MicIdleGateSensitivity switch
+    {
+        <= 0.01 => "Off",
+        < 0.35 => $"{MicIdleGateSensitivity:F2} · Light",
+        < 0.65 => $"{MicIdleGateSensitivity:F2} · Balanced",
+        < 0.85 => $"{MicIdleGateSensitivity:F2} · Strict",
+        _ => $"{MicIdleGateSensitivity:F2} · Max"
+    };
+    public string MicIdleGateHintText => _mainVm.IsMicNeuralVadActive
+        ? "Silero neural voice gate active — ignores keystrokes, clicks & room hum while entering MIC IDLE faster (0 = Off)."
+        : "Adaptive energy mic gate — higher values enter MIC IDLE faster and ignore more room noise (0 = Off).";
     public string SpeakerSensitivityLabel => $"{SpeakerSimilarityThreshold:F2}";
     public string RecentCopyWindowLabel => $"{(int)Math.Round(RecentCopyWindowSeconds)}s";
     public string CaptionFontSizeLabel => $"{CaptionFontSize:F1} pt";
@@ -848,6 +864,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         s.EnableVolumeIndependentGain = EnableVolumeIndependentGain;
         s.RecentCopyWindowSeconds = (int)Math.Round(RecentCopyWindowSeconds);
         s.EndpointTrailingSilenceSeconds = (float)EndpointTrailingSilence;
+        s.MicIdleGateSensitivity = (float)MicIdleGateSensitivity;
         s.InferenceThreads = InferenceThreads;
         s.ComputeDevice = SelectedComputeDevice;
         s.MinimizeToTrayOnClose = MinimizeToTrayOnClose;

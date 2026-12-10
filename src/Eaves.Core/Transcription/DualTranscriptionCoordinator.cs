@@ -17,10 +17,10 @@ namespace Eaves.Core.Transcription;
 public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 {
     private const int MaxUtteranceAudioSamples = AudioResampler.TargetSampleRate * 8;   // 8 s rolling cap for voice ID
-    private const int IdleSilenceSkipChunks = 25;                                        // 2.0 s quiet grace after speech clears before idle-skip
+    private const int SystemIdleSilenceSkipChunks = 25;                                  // 2.0 s quiet grace before System idle-skip
     private const float SystemIdleSilenceRmsThreshold = 0.00010f;                        // -80 dBFS: skips digital silence, never drops 1% volume speech
     private const float MicIdleSilenceRmsThreshold = 0.00035f;                           // -69 dBFS: baseline floor for dead/muted mics
-    private const float MicAmbientMaxTrackRms = 0.010f;                                  // -40 dBFS cap: adapts to steady room/fan hum without ever masking speech
+    private const float MicAmbientMaxTrackRms = 0.025f;                                  // -32 dBFS cap: adapts to condenser-mic room/fan hum without masking speech
     private const int PreRollMaxChunks = 5;                                              // 400 ms pre-speech buffer
     private const int MaxAutoRecoveryAttempts = 3;
 
@@ -32,6 +32,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     private readonly IAudioCaptureSource _micSource;
     private readonly TranscriptStore _transcriptStore;
     private readonly ISpeakerIdentifier? _speakerIdentifier;
+    private readonly IMicVoiceGate? _micVoiceGate;
 
     private readonly Channel<AudioChunkEventArgs> _audioChannel;
     private readonly Channel<(long EntryId, float[] Audio16k)> _speakerChannel;
@@ -46,6 +47,8 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     private int _micQueuedChunks;
     private long _clearEpoch;
     private float _micAmbientFloorRms = MicIdleSilenceRmsThreshold;
+    private volatile float _micIdleGateSensitivity = 0.55f;
+    private string? _sileroVadPath;
     private volatile bool _isSystemIdleGated;
     private volatile bool _isMicIdleGated;
 
@@ -93,13 +96,15 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
         IAudioCaptureSource systemSource,
         IAudioCaptureSource micSource,
         TranscriptStore transcriptStore,
-        ISpeakerIdentifier? speakerIdentifier = null)
+        ISpeakerIdentifier? speakerIdentifier = null,
+        IMicVoiceGate? micVoiceGate = null)
     {
         _engine = engine;
         _systemSource = systemSource;
         _micSource = micSource;
         _transcriptStore = transcriptStore;
         _speakerIdentifier = speakerIdentifier;
+        _micVoiceGate = micVoiceGate;
 
         // Generous non-dropping queue (2048 x 80 ms = ~2.7 minutes headroom) so speech chunks are never dropped
         _audioChannel = Channel.CreateBounded<AudioChunkEventArgs>(new BoundedChannelOptions(2048)
@@ -136,6 +141,30 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
     public bool IsMicrophoneEnabled { get { lock (_stateLock) return _micEnabled; } }
     public bool IsSystemIdleGated => _isSystemIdleGated;
     public bool IsMicIdleGated => _isMicIdleGated;
+    public bool IsMicNeuralVadActive => _micVoiceGate?.IsNeuralVadActive ?? false;
+
+    public float MicIdleGateSensitivity
+    {
+        get => _micIdleGateSensitivity;
+        set
+        {
+            float clamped = Math.Clamp(value, 0f, 0.95f);
+            _micIdleGateSensitivity = clamped;
+            _micVoiceGate?.Configure(_sileroVadPath, clamped);
+            if (clamped <= 0.01f)
+                SetSourceIdleGated(AudioSourceKind.Microphone, false);
+        }
+    }
+
+    public void ConfigureMicVoiceGate(string? sileroVadPath, float sensitivity)
+    {
+        float clamped = Math.Clamp(sensitivity, 0f, 0.95f);
+        _sileroVadPath = string.IsNullOrWhiteSpace(sileroVadPath) ? null : sileroVadPath;
+        _micIdleGateSensitivity = clamped;
+        _micVoiceGate?.Configure(_sileroVadPath, clamped);
+        if (clamped <= 0.01f)
+            SetSourceIdleGated(AudioSourceKind.Microphone, false);
+    }
     public string? ActiveSystemDeviceName => _systemSource.ActiveDeviceName;
     public string? ActiveMicrophoneDeviceName => _micSource.ActiveDeviceName;
     public string? ActiveSystemDeviceId => _systemSource.ActiveDeviceId;
@@ -217,6 +246,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
         SetSourceIdleGated(AudioSourceKind.System, false);
         SetSourceIdleGated(AudioSourceKind.Microphone, false);
+        _micVoiceGate?.Reset();
         _speakerIdentifier?.ResetSession();
     }
 
@@ -260,7 +290,10 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             _micEnabled = enabled;
 
         if (!enabled)
+        {
             SetSourceIdleGated(AudioSourceKind.Microphone, false);
+            _micVoiceGate?.Reset();
+        }
 
         _micRecoveryAttempts = 0;
         ApplyCaptureStates();
@@ -309,6 +342,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             _isPaused = true;
             SetSourceIdleGated(AudioSourceKind.System, false);
             SetSourceIdleGated(AudioSourceKind.Microphone, false);
+            _micVoiceGate?.Reset();
             FlushPendingSource(AudioSourceKind.System);
             FlushPendingSource(AudioSourceKind.Microphone);
             AudioLevelUpdated?.Invoke(this, (AudioSourceKind.System, 0f));
@@ -342,6 +376,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
         SetSourceIdleGated(AudioSourceKind.System, false);
         SetSourceIdleGated(AudioSourceKind.Microphone, false);
+        _micVoiceGate?.Reset();
         ApplyCaptureStates();
     }
 
@@ -558,81 +593,156 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 
                 List<float[]>? preRollReplay = null;
 
-                // For true online streaming models, avoid burning GPU/CPU decoding pure silence or stationary
-                // microphone room hum on an idle source, while retaining a 400 ms pre-roll and checking exact
-                // pre-AGC 20 ms peak sub-frame RMS so soft opening consonants are never diluted or clipped.
+                // For true online streaming models, avoid burning GPU/CPU decoding pure silence or non-speech
+                // microphone room noise/clicks on an idle source, while retaining a 400 ms pre-roll so opening
+                // consonants are never clipped when speech resumes.
                 if (!usesInternalVad)
                 {
                     bool hasPendingPartial;
-                    bool hasActive;
+                    bool hasBufferedSpeech;
                     lock (_stateLock)
                     {
                         hasPendingPartial = _hasPendingPartial[chunk.Source];
-                        hasActive = hasPendingPartial || _engine.HasBufferedSpeech(chunk.Source);
+                        hasBufferedSpeech = _engine.HasBufferedSpeech(chunk.Source);
                     }
-
-                    // Samples16kMono is post-AGC whereas chunk.RmsLevel is raw pre-AGC; rescale the 20 ms peak
-                    // sub-frame RMS back to the pre-AGC domain so AGC boost never defeats idle-gating.
-                    float sampleRms = ComputeRms(chunk.Samples16kMono);
-                    float maxSubframeRms = ComputeMaxSubframeRms(chunk.Samples16kMono);
-                    float rawMaxSubframeRms = (chunk.RmsLevel > 1e-6f && sampleRms > 1e-6f)
-                        ? maxSubframeRms * (chunk.RmsLevel / sampleRms)
-                        : maxSubframeRms;
 
                     if (chunk.Source == AudioSourceKind.Microphone)
                     {
-                        if (chunk.RmsLevel < _micAmbientFloorRms)
+                        float sensitivity = _micIdleGateSensitivity;
+                        if (sensitivity <= 0.01f)
                         {
-                            _micAmbientFloorRms = Math.Max(
-                                MicIdleSilenceRmsThreshold,
-                                _micAmbientFloorRms * 0.75f + chunk.RmsLevel * 0.25f);
+                            // User disabled microphone idle-gating (0 = Off)
+                            _consecutiveSilentChunks[AudioSourceKind.Microphone] = 0;
+                            _idlePreRoll[AudioSourceKind.Microphone].Clear();
+                            SetSourceIdleGated(AudioSourceKind.Microphone, false);
                         }
-                        else if (!hasPendingPartial
-                                 && chunk.RmsLevel < MicAmbientMaxTrackRms
-                                 && rawMaxSubframeRms <= chunk.RmsLevel * 1.65f)
+                        else
                         {
-                            // Low crest factor (<= 1.65) identifies steady fan/AC/preamp hum, never syllabic speech.
-                            _micAmbientFloorRms = Math.Min(
-                                MicAmbientMaxTrackRms,
-                                _micAmbientFloorRms * 0.96f + chunk.RmsLevel * 0.04f);
-                        }
+                            int micSkipChunks = Math.Clamp((int)Math.Round((1.15f - sensitivity) * 24f), 6, 28);
+                            bool usedNeuralVad = false;
+                            bool isQuietChunk;
 
-                        idleThreshold = Math.Max(MicIdleSilenceRmsThreshold, _micAmbientFloorRms * 1.75f);
-                    }
+                            if (_micVoiceGate is not null)
+                            {
+                                bool speechDetected = _micVoiceGate.ContainsSpeech(chunk.Samples16kMono, out usedNeuralVad);
+                                isQuietChunk = !speechDetected;
+                            }
+                            else
+                            {
+                                isQuietChunk = false;
+                            }
 
-                    bool isQuietChunk = chunk.RmsLevel < idleThreshold
-                                        && rawMaxSubframeRms < idleThreshold * 1.85f;
+                            if (!usedNeuralVad)
+                            {
+                                // Tunable adaptive energy fallback when Silero VAD isn't loaded
+                                float sampleRms = ComputeRms(chunk.Samples16kMono);
+                                float maxSubframeRms = ComputeMaxSubframeRms(chunk.Samples16kMono);
+                                float rawMaxSubframeRms = (chunk.RmsLevel > 1e-6f && sampleRms > 1e-6f)
+                                    ? maxSubframeRms * (chunk.RmsLevel / sampleRms)
+                                    : maxSubframeRms;
 
-                    if (!hasActive && isQuietChunk)
-                    {
-                        var preRoll = _idlePreRoll[chunk.Source];
-                        preRoll.Enqueue(chunk.Samples16kMono);
-                        while (preRoll.Count > PreRollMaxChunks)
-                            preRoll.Dequeue();
+                                if (chunk.RmsLevel < _micAmbientFloorRms)
+                                {
+                                    _micAmbientFloorRms = Math.Max(
+                                        MicIdleSilenceRmsThreshold,
+                                        _micAmbientFloorRms * 0.72f + chunk.RmsLevel * 0.28f);
+                                }
+                                else if (!hasPendingPartial
+                                         && chunk.RmsLevel < MicAmbientMaxTrackRms
+                                         && rawMaxSubframeRms <= chunk.RmsLevel * 2.4f)
+                                {
+                                    _micAmbientFloorRms = Math.Min(
+                                        MicAmbientMaxTrackRms,
+                                        _micAmbientFloorRms * 0.88f + chunk.RmsLevel * 0.12f);
+                                }
 
-                        _consecutiveSilentChunks[chunk.Source]++;
-                        if (_consecutiveSilentChunks[chunk.Source] > IdleSilenceSkipChunks)
-                        {
-                            SetSourceIdleGated(chunk.Source, true);
-                            continue;
+                                float minFloor = MicIdleSilenceRmsThreshold + (sensitivity * sensitivity * 0.018f);
+                                float mult = 1.35f + (sensitivity * 1.65f);
+                                idleThreshold = Math.Max(minFloor, _micAmbientFloorRms * mult);
+                                isQuietChunk = chunk.RmsLevel < idleThreshold
+                                               && rawMaxSubframeRms < idleThreshold * (1.70f + sensitivity * 0.60f);
+                            }
+
+                            // For Microphone, never gate mid-sentence (hasPendingPartial == true), but do NOT wait
+                            // for SherpaStreamingEngine's 2.4 s empty-click watchdog hold when zero text is in flight:
+                            // micSkipChunks (0.48–1.12 s+) already spans the model lookahead cleanly.
+                            if (!hasPendingPartial && isQuietChunk)
+                            {
+                                var preRoll = _idlePreRoll[AudioSourceKind.Microphone];
+                                preRoll.Enqueue(chunk.Samples16kMono);
+                                while (preRoll.Count > PreRollMaxChunks)
+                                    preRoll.Dequeue();
+
+                                _consecutiveSilentChunks[AudioSourceKind.Microphone]++;
+                                if (_consecutiveSilentChunks[AudioSourceKind.Microphone] > micSkipChunks)
+                                {
+                                    SetSourceIdleGated(AudioSourceKind.Microphone, true);
+                                    continue;
+                                }
+                            }
+                            else
+                            {
+                                var preRoll = _idlePreRoll[AudioSourceKind.Microphone];
+                                if (_consecutiveSilentChunks[AudioSourceKind.Microphone] > micSkipChunks && preRoll.Count > 0)
+                                {
+                                    preRollReplay = new List<float[]>(preRoll.Count);
+                                    while (preRoll.Count > 0)
+                                        preRollReplay.Add(preRoll.Dequeue());
+                                }
+                                else
+                                {
+                                    preRoll.Clear();
+                                }
+
+                                _consecutiveSilentChunks[AudioSourceKind.Microphone] = 0;
+                                SetSourceIdleGated(AudioSourceKind.Microphone, false);
+                            }
                         }
                     }
                     else
                     {
-                        var preRoll = _idlePreRoll[chunk.Source];
-                        if (_consecutiveSilentChunks[chunk.Source] > IdleSilenceSkipChunks && preRoll.Count > 0)
+                        // System audio (digital loopback): keep ultra-sensitive -80 dBFS threshold so 1% Windows volume is never dropped
+                        bool hasActive = hasPendingPartial || hasBufferedSpeech;
+                        float sampleRms = ComputeRms(chunk.Samples16kMono);
+                        float maxSubframeRms = ComputeMaxSubframeRms(chunk.Samples16kMono);
+                        float rawMaxSubframeRms = (chunk.RmsLevel > 1e-6f && sampleRms > 1e-6f)
+                            ? maxSubframeRms * (chunk.RmsLevel / sampleRms)
+                            : maxSubframeRms;
+
+                        bool isQuietChunk = chunk.RmsLevel < SystemIdleSilenceRmsThreshold
+                                            && rawMaxSubframeRms < SystemIdleSilenceRmsThreshold * 1.85f;
+
+                        if (!hasActive && isQuietChunk)
                         {
-                            preRollReplay = new List<float[]>(preRoll.Count);
-                            while (preRoll.Count > 0)
-                                preRollReplay.Add(preRoll.Dequeue());
+                            var preRoll = _idlePreRoll[AudioSourceKind.System];
+                            preRoll.Enqueue(chunk.Samples16kMono);
+                            while (preRoll.Count > PreRollMaxChunks)
+                                preRoll.Dequeue();
+
+                            _consecutiveSilentChunks[AudioSourceKind.System]++;
+                            if (_consecutiveSilentChunks[AudioSourceKind.System] > SystemIdleSilenceSkipChunks)
+                            {
+                                SetSourceIdleGated(AudioSourceKind.System, true);
+                                continue;
+                            }
                         }
                         else
                         {
-                            preRoll.Clear();
-                        }
+                            var preRoll = _idlePreRoll[AudioSourceKind.System];
+                            if (_consecutiveSilentChunks[AudioSourceKind.System] > SystemIdleSilenceSkipChunks && preRoll.Count > 0)
+                            {
+                                preRollReplay = new List<float[]>(preRoll.Count);
+                                while (preRoll.Count > 0)
+                                    preRollReplay.Add(preRoll.Dequeue());
+                            }
+                            else
+                            {
+                                preRoll.Clear();
+                            }
 
-                        _consecutiveSilentChunks[chunk.Source] = 0;
-                        SetSourceIdleGated(chunk.Source, false);
+                            _consecutiveSilentChunks[AudioSourceKind.System] = 0;
+                            SetSourceIdleGated(AudioSourceKind.System, false);
+                        }
                     }
                 }
                 else
@@ -969,6 +1079,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
         try { await Task.WhenAll(_workerTask, _silenceWatchdogTask, _speakerWorkerTask); }
         catch (OperationCanceledException) { }
 
+        _micVoiceGate?.Dispose();
         _cts.Dispose();
     }
 }

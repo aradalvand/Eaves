@@ -66,6 +66,7 @@ public sealed class AppSettings
     public int InferenceThreads { get; set; } = 0; // 0 = auto
     public ComputeDevicePreference ComputeDevice { get; set; } = ComputeDevicePreference.Auto;
     public float EndpointTrailingSilenceSeconds { get; set; } = 0.85f;
+    public float MicIdleGateSensitivity { get; set; } = 0.55f;
     public bool MinimizeToTrayOnClose { get; set; } = false;
 
     public List<HotkeyBinding> Hotkeys { get; set; } = [.. HotkeyBinding.CreateDefaults()];
@@ -83,6 +84,7 @@ public sealed class AppSettings
         WindowOpacity = Math.Clamp(WindowOpacity, 0.5, 1.0);
         RecentCopyWindowSeconds = Math.Clamp(RecentCopyWindowSeconds, 5, 300);
         EndpointTrailingSilenceSeconds = Math.Clamp(EndpointTrailingSilenceSeconds, 0.35f, 3.0f);
+        MicIdleGateSensitivity = Math.Clamp(MicIdleGateSensitivity, 0f, 0.95f);
         SpeakerSimilarityThreshold = Math.Clamp(SpeakerSimilarityThreshold, 0.30f, 0.80f);
         InferenceThreads = Math.Clamp(InferenceThreads, 0, Math.Max(1, Environment.ProcessorCount));
         WindowWidth = Math.Clamp(WindowWidth, 520, 2400);

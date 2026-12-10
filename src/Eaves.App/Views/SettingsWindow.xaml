@@ -316,6 +316,31 @@
                                    VerticalAlignment="Center" />
                     </Grid>
 
+                    <Grid Margin="0,0,0,4" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="205" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="96" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Mic idle-gate sensitivity" VerticalAlignment="Center" />
+                        <Slider Grid.Column="1"
+                                Minimum="0"
+                                Maximum="0.95"
+                                StepFrequency="0.05"
+                                SnapsTo="StepValues"
+                                Value="{x:Bind ViewModel.MicIdleGateSensitivity, Mode=TwoWay}"
+                                VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2"
+                                   Text="{x:Bind ViewModel.MicIdleGateSensitivityLabel, Mode=OneWay}"
+                                   HorizontalAlignment="Right"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBlock Text="{x:Bind ViewModel.MicIdleGateHintText, Mode=OneWay}"
+                               FontSize="11.5"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,12" />
+
                     <Grid Margin="0,0,0,8" ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="205" />

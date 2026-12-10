@@ -85,7 +85,8 @@ public partial class App : Application
             _systemSource,
             _micSource,
             transcriptStore,
-            speakerIdentifier);
+            speakerIdentifier,
+            new SileroMicVoiceGate());
 
         var dispatcherQueue = DispatcherQueue.GetForCurrentThread();
 

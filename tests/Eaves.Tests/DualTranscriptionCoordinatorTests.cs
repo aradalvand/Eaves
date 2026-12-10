@@ -418,4 +418,85 @@ public sealed class DualTranscriptionCoordinatorTests
         await Task.Delay(200);
         Assert.Equal(60, engine.ProcessAudioCallCount);
     }
+
+    private sealed class FakeNeuralMicGate : IMicVoiceGate
+    {
+        public bool IsNeuralVadActive => true;
+        public bool NextContainsSpeech { get; set; }
+        public float ConfiguredSensitivity { get; private set; }
+        public void Configure(string? sileroVadPath, float sensitivity) => ConfiguredSensitivity = sensitivity;
+        public bool ContainsSpeech(float[] samples16kMono, out bool usedNeuralVad)
+        {
+            usedNeuralVad = true;
+            return NextContainsSpeech;
+        }
+        public void Reset() { }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public async Task NeuralMicVoiceGateIgnoresLoudKeystrokesAndWakesImmediatelyOnSpeech()
+    {
+        var engine = new FakeStreamingEngine();
+        var sysSrc = new FakeCaptureSource(AudioSourceKind.System);
+        var micSrc = new FakeCaptureSource(AudioSourceKind.Microphone);
+        var store = new TranscriptStore();
+        var neuralGate = new FakeNeuralMicGate { NextContainsSpeech = false };
+
+        await using var coordinator = new DualTranscriptionCoordinator(engine, sysSrc, micSrc, store, micVoiceGate: neuralGate);
+        coordinator.ConfigureMicVoiceGate("silero_vad.onnx", 0.60f);
+        coordinator.ConfigureSources(false, null, true, null);
+
+        // Loud mechanical keyboard typing (0.08 RMS — far louder than quiet speech), but neural VAD classifies non-speech!
+        var keystrokes = new float[1280];
+        Array.Fill(keystrokes, 0.08f);
+        for (int i = 0; i < 30; i++)
+            micSrc.EmitChunk(keystrokes, rms: 0.08f);
+
+        await Task.Delay(180);
+        Assert.True(coordinator.IsMicIdleGated);
+        int callsBeforeMoreTyping = engine.ProcessAudioCallCount;
+
+        // Continuing to type must keep mic idle-gated with 0 extra ASR decodes
+        for (int i = 0; i < 20; i++)
+            micSrc.EmitChunk(keystrokes, rms: 0.08f);
+        await Task.Delay(120);
+        Assert.Equal(callsBeforeMoreTyping, engine.ProcessAudioCallCount);
+        Assert.True(coordinator.IsMicIdleGated);
+
+        // Human voice arrives -> neural VAD returns true -> wakes immediately with pre-roll!
+        neuralGate.NextContainsSpeech = true;
+        var voice = new float[1280];
+        Array.Fill(voice, 0.9f);
+        micSrc.EmitChunk(voice, rms: 0.04f);
+
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline && store.GetSnapshot(includePartials: true).Count == 0)
+            await Task.Delay(25);
+
+        Assert.False(coordinator.IsMicIdleGated);
+        Assert.Single(store.GetSnapshot(includePartials: true));
+        Assert.Equal("mic", store.GetSnapshot(includePartials: true)[0].Text);
+    }
+
+    [Fact]
+    public async Task MicIdleGateSensitivityZeroDisablesMicIdleGatingCompletely()
+    {
+        var engine = new FakeStreamingEngine();
+        var sysSrc = new FakeCaptureSource(AudioSourceKind.System);
+        var micSrc = new FakeCaptureSource(AudioSourceKind.Microphone);
+        var store = new TranscriptStore();
+
+        await using var coordinator = new DualTranscriptionCoordinator(engine, sysSrc, micSrc, store);
+        coordinator.MicIdleGateSensitivity = 0f;
+        coordinator.ConfigureSources(false, null, true, null);
+
+        var silent = new float[1280];
+        for (int i = 0; i < 40; i++)
+            micSrc.EmitChunk(silent, rms: 0f);
+
+        await Task.Delay(180);
+        Assert.False(coordinator.IsMicIdleGated);
+        Assert.Equal(40, engine.ProcessAudioCallCount);
+    }
 }

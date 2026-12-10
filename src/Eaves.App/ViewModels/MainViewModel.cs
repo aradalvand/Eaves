@@ -275,6 +275,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     // Compiled x:Bind UI helper properties (zero reflection, zero DataTrigger overhead)
     public bool HasTranscript => Items.Count > 0;
+    public bool IsMicNeuralVadActive => _coordinator.IsMicNeuralVadActive || _modelManager.ResolveInstalledSileroVad() is not null;
     public bool ShowEmptyListeningPrompt => IsModelLoaded && !IsLoadingModel && !NeedsModelDownload && Items.Count == 0;
     public bool IsActivelyListening => IsModelLoaded && !IsPaused && (IsSystemEnabled || IsMicEnabled);
 
@@ -540,7 +541,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         string sysId = Settings.SystemDeviceId;
         bool capMic = Settings.CaptureMicrophone;
         string micId = Settings.MicrophoneDeviceId;
-        EnqueueControlAction(() => _coordinator.ConfigureSources(capSys, sysId, capMic, micId));
+        float micGateSens = Settings.MicIdleGateSensitivity;
+        EnqueueControlAction(() =>
+        {
+            _coordinator.ConfigureMicVoiceGate(_modelManager.ResolveInstalledSileroVad(), micGateSens);
+            _coordinator.ConfigureSources(capSys, sysId, capMic, micId);
+        });
 
         string? customDir = Settings.CustomModelDirectory;
         if (!string.IsNullOrWhiteSpace(customDir))
@@ -676,6 +682,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         QuoteUtterancesWhenCopying = Settings.QuoteUtterancesWhenCopying;
         IsAutoCopyEnabled = Settings.AutoCopyEnabled;
         _speakerIdentifier.SimilarityThreshold = Settings.SpeakerSimilarityThreshold;
+        _coordinator.ConfigureMicVoiceGate(_modelManager.ResolveInstalledSileroVad(), Settings.MicIdleGateSensitivity);
         _engine.SetStreamingLanguage(Settings.StreamingLanguage);
         RefreshModelChipText();
         if (IsVoiceDistinctionEnabled != Settings.DistinguishSystemSpeakers)
@@ -839,6 +846,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         try
         {
             _speakerIdentifier.SimilarityThreshold = Settings.SpeakerSimilarityThreshold;
+        _coordinator.ConfigureMicVoiceGate(_modelManager.ResolveInstalledSileroVad(), Settings.MicIdleGateSensitivity);
         _engine.SetStreamingLanguage(Settings.StreamingLanguage);
         RefreshModelChipText();
 
