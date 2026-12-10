@@ -2,6 +2,7 @@ using System.Diagnostics;
 using SherpaOnnx;
 using Eaves.Core.Audio;
 using Eaves.Core.Models;
+using Eaves.Core.Settings;
 
 namespace Eaves.Core.Transcription;
 
@@ -201,6 +202,7 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
     private bool _onlineIsParakeetUnified;
     private bool _onlineSupportsLanguagePrompt;
     private string _streamingLanguage = AsrModelCatalog.DefaultStreamingLanguageCode;
+    private string _activeExecutionProvider = "CPU";
     private int _onlineUserPauseSamples = AudioResampler.TargetSampleRate * 85 / 100;
     private int _onlineFullAcousticUnchangedSamples = AudioResampler.TargetSampleRate * 32 / 100;
     private int _onlineLineSplitSamples = AudioResampler.TargetSampleRate;
@@ -222,6 +224,11 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
     public bool SupportsStreamingLanguage
     {
         get { lock (_sync) return _onlineSupportsLanguagePrompt; }
+    }
+
+    public string ActiveExecutionProvider
+    {
+        get { lock (_sync) return _activeExecutionProvider; }
     }
 
     public string? LoadedModelName
@@ -258,7 +265,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         int numThreads = 0,
         float endpointTrailingSilenceSeconds = 0.85f,
         CancellationToken cancellationToken = default,
-        string? streamingLanguage = null)
+        string? streamingLanguage = null,
+        ComputeDevicePreference computeDevice = ComputeDevicePreference.Auto)
     {
         ArgumentNullException.ThrowIfNull(modelFiles);
 
@@ -279,11 +287,11 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
 
             if (modelFiles.Architecture.UsesOfflineVadEngine())
             {
-                LoadOfflineModelSync(modelFiles, threads, endpointTrailingSilenceSeconds, cancellationToken);
+                LoadOfflineModelSync(modelFiles, threads, endpointTrailingSilenceSeconds, computeDevice, cancellationToken);
             }
             else
             {
-                LoadOnlineModelSync(modelFiles, threads, endpointTrailingSilenceSeconds, resolvedLang, cancellationToken);
+                LoadOnlineModelSync(modelFiles, threads, endpointTrailingSilenceSeconds, resolvedLang, computeDevice, cancellationToken);
             }
         }, cancellationToken);
     }
@@ -307,6 +315,7 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         int threads,
         float endpointTrailingSilenceSeconds,
         string streamingLanguage,
+        ComputeDevicePreference computeDevice,
         CancellationToken cancellationToken)
     {
         bool isNemotron = modelFiles.Architecture == AsrModelArchitecture.Transducer
@@ -314,58 +323,99 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         bool isParakeetUnified = modelFiles.Architecture == AsrModelArchitecture.Transducer
                                  && string.Equals(modelFiles.ModelType, "parakeet_unified", StringComparison.OrdinalIgnoreCase);
         bool supportsLanguagePrompt = isNemotron && modelFiles.SupportsLanguagePrompt;
+        bool wantCuda = computeDevice != ComputeDevicePreference.Cpu
+                        && ComputeRuntimeHelper.IsCudaRuntimeAvailable()
+                        && modelFiles.HasGpuWeights;
 
-        var config = new OnlineRecognizerConfig();
-        config.FeatConfig.SampleRate = AudioResampler.TargetSampleRate;
-        config.FeatConfig.FeatureDim = modelFiles.FeatureDim > 0 ? modelFiles.FeatureDim : 80;
-        config.ModelConfig.Tokens = modelFiles.TokensPath;
-        config.ModelConfig.NumThreads = threads;
-        config.ModelConfig.Provider = "cpu";
-        config.ModelConfig.Debug = 0;
-
-        // Parakeet Unified is auto-detected by Sherpa-ONNX from ONNX metadata (streaming_model_type).
-        if (!string.IsNullOrWhiteSpace(modelFiles.ModelType) && !isParakeetUnified)
-            config.ModelConfig.ModelType = modelFiles.ModelType;
-
-        switch (modelFiles.Architecture)
+        OnlineRecognizerConfig BuildConfig(bool useCuda)
         {
-            case AsrModelArchitecture.NemoCtc:
-                config.ModelConfig.NemoCtc.Model = modelFiles.CtcModelPath!;
-                break;
-            case AsrModelArchitecture.Transducer:
-                config.ModelConfig.Transducer.Encoder = modelFiles.EncoderPath!;
-                config.ModelConfig.Transducer.Decoder = modelFiles.DecoderPath!;
-                config.ModelConfig.Transducer.Joiner = modelFiles.JoinerPath!;
-                break;
-            default:
-                throw new NotSupportedException($"Unsupported online model architecture: {modelFiles.Architecture}");
+            var config = new OnlineRecognizerConfig();
+            config.FeatConfig.SampleRate = AudioResampler.TargetSampleRate;
+            config.FeatConfig.FeatureDim = modelFiles.FeatureDim > 0 ? modelFiles.FeatureDim : 80;
+            config.ModelConfig.Tokens = modelFiles.TokensPath;
+            config.ModelConfig.NumThreads = useCuda ? 1 : threads;
+            config.ModelConfig.Provider = useCuda ? ComputeRuntimeHelper.GetCudaProviderString() : "cpu";
+            config.ModelConfig.Debug = 0;
+
+            // Parakeet Unified is auto-detected by Sherpa-ONNX from ONNX metadata (streaming_model_type).
+            if (!string.IsNullOrWhiteSpace(modelFiles.ModelType) && !isParakeetUnified)
+                config.ModelConfig.ModelType = modelFiles.ModelType;
+
+            switch (modelFiles.Architecture)
+            {
+                case AsrModelArchitecture.NemoCtc:
+                    config.ModelConfig.NemoCtc.Model = modelFiles.CtcModelPath!;
+                    break;
+                case AsrModelArchitecture.Transducer:
+                    if (useCuda && !string.IsNullOrEmpty(modelFiles.GpuEncoderPath) && File.Exists(modelFiles.GpuEncoderPath))
+                    {
+                        config.ModelConfig.Transducer.Encoder = modelFiles.GpuEncoderPath!;
+                        config.ModelConfig.Transducer.Decoder = modelFiles.GpuDecoderPath!;
+                        config.ModelConfig.Transducer.Joiner = modelFiles.GpuJoinerPath!;
+                    }
+                    else if (!string.IsNullOrEmpty(modelFiles.EncoderPath) && File.Exists(modelFiles.EncoderPath))
+                    {
+                        config.ModelConfig.Transducer.Encoder = modelFiles.EncoderPath!;
+                        config.ModelConfig.Transducer.Decoder = modelFiles.DecoderPath!;
+                        config.ModelConfig.Transducer.Joiner = modelFiles.JoinerPath!;
+                    }
+                    else
+                    {
+                        config.ModelConfig.Transducer.Encoder = modelFiles.GpuEncoderPath!;
+                        config.ModelConfig.Transducer.Decoder = modelFiles.GpuDecoderPath!;
+                        config.ModelConfig.Transducer.Joiner = modelFiles.GpuJoinerPath!;
+                    }
+                    break;
+                default:
+                    throw new NotSupportedException($"Unsupported online model architecture: {modelFiles.Architecture}");
+            }
+
+            if (isNemotron)
+            {
+                // For Nemotron streaming RNN-T (EN & 3.5 Multilingual): modified_beam_search (4 paths) +
+                // BlankPenalty=0.45 rescues short 1-syllable words that greedy_search drops to <blk>
+                // (0/30 -> 25/30 on crisp 340 ms words) with virtually identical RTF and 0 noise hallucinations.
+                config.DecodingMethod = "modified_beam_search";
+                config.MaxActivePaths = 4;
+                config.BlankPenalty = NemotronBlankPenalty;
+            }
+            else
+            {
+                // Parakeet Unified streaming (sherpa-onnx 2.0.4) requires greedy_search and already achieves
+                // 100% cold-start and isolated-word recall without blank penalty.
+                config.DecodingMethod = "greedy_search";
+            }
+
+            // CRITICAL: Zero-Loss Encoder-Preserving Streaming (sherpa-onnx 2.0.4+):
+            // We manage line splits explicitly using per-stream keep_encoder_states=1 so Reset() preserves 100%
+            // of Nemotron's FastConformer attention/conv cache AND all unprocessed lookahead audio frames, while
+            // resetting only the 2-layer LSTM decoder + token buffer (preventing O(N) memory growth and decoder bleed).
+            // For Parakeet Unified, Sherpa-ONNX's Reset() automatically retains buffered audio & predictor state.
+            config.EnableEndpoint = 0;
+            return config;
         }
 
-        if (isNemotron)
+        OnlineRecognizer newRecognizer;
+        bool usedCuda = false;
+        if (wantCuda)
         {
-            // For Nemotron streaming RNN-T (EN & 3.5 Multilingual): modified_beam_search (4 paths) +
-            // BlankPenalty=0.45 rescues short 1-syllable words that greedy_search drops to <blk>
-            // (0/30 -> 25/30 on crisp 340 ms words) with virtually identical CPU RTF and 0 noise hallucinations.
-            config.DecodingMethod = "modified_beam_search";
-            config.MaxActivePaths = 4;
-            config.BlankPenalty = NemotronBlankPenalty;
+            try
+            {
+                newRecognizer = new OnlineRecognizer(BuildConfig(useCuda: true));
+                usedCuda = true;
+            }
+            catch
+            {
+                newRecognizer = new OnlineRecognizer(BuildConfig(useCuda: false));
+                usedCuda = false;
+            }
         }
         else
         {
-            // Parakeet Unified streaming (sherpa-onnx 2.0.4) requires greedy_search and already achieves
-            // 100% cold-start and isolated-word recall without blank penalty.
-            config.DecodingMethod = "greedy_search";
+            newRecognizer = new OnlineRecognizer(BuildConfig(useCuda: false));
         }
 
-        // CRITICAL: Zero-Loss Encoder-Preserving Streaming (sherpa-onnx 2.0.4+):
-        // We manage line splits explicitly using per-stream keep_encoder_states=1 so Reset() preserves 100%
-        // of Nemotron's FastConformer attention/conv cache AND all unprocessed lookahead audio frames, while
-        // resetting only the 2-layer LSTM decoder + token buffer (preventing O(N) memory growth and decoder bleed).
-        // For Parakeet Unified, Sherpa-ONNX's Reset() automatically retains buffered audio & predictor state.
-        config.EnableEndpoint = 0;
-
         string? streamLang = supportsLanguagePrompt ? streamingLanguage : null;
-        var newRecognizer = new OnlineRecognizer(config);
         var sysChannel = new OnlineChannelState(CreateConfiguredOnlineStream(newRecognizer, preWarm: isNemotron, language: streamLang));
         var micChannel = new OnlineChannelState(CreateConfiguredOnlineStream(newRecognizer, preWarm: isNemotron, language: streamLang));
 
@@ -406,6 +456,7 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             _onlineIsParakeetUnified = isParakeetUnified;
             _onlineSupportsLanguagePrompt = supportsLanguagePrompt;
             _streamingLanguage = streamingLanguage;
+            _activeExecutionProvider = usedCuda ? "CUDA" : "CPU";
             _onlineUserPauseSamples = (int)(effectiveUserPauseSec * AudioResampler.TargetSampleRate);
             _onlineFullAcousticUnchangedSamples = AudioResampler.TargetSampleRate * fullAcousticUnchangedMs / 1000;
             _onlineQuietSplitSamples = (int)(quietSplitSec * AudioResampler.TargetSampleRate);
@@ -433,53 +484,95 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         AsrModelFiles modelFiles,
         int threads,
         float endpointTrailingSilenceSeconds,
+        ComputeDevicePreference computeDevice,
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(modelFiles.SileroVadPath) || !File.Exists(modelFiles.SileroVadPath))
             throw new FileNotFoundException("Silero VAD model (silero_vad.onnx) is required for high-accuracy VAD models.");
 
-        var config = new OfflineRecognizerConfig();
-        config.FeatConfig.SampleRate = AudioResampler.TargetSampleRate;
-        config.FeatConfig.FeatureDim = modelFiles.FeatureDim > 0 ? modelFiles.FeatureDim : 80;
-        config.ModelConfig.Tokens = modelFiles.TokensPath;
-        config.ModelConfig.NumThreads = threads;
-        config.ModelConfig.Provider = "cpu";
-        config.ModelConfig.Debug = 0;
+        bool wantCuda = computeDevice != ComputeDevicePreference.Cpu
+                        && ComputeRuntimeHelper.IsCudaRuntimeAvailable()
+                        && modelFiles.HasGpuWeights;
 
-        if (!string.IsNullOrWhiteSpace(modelFiles.ModelType))
-            config.ModelConfig.ModelType = modelFiles.ModelType;
-
-        switch (modelFiles.Architecture)
+        OfflineRecognizerConfig BuildConfig(bool useCuda)
         {
-            case AsrModelArchitecture.OfflineNemoTransducer:
-                config.ModelConfig.Transducer.Encoder = modelFiles.EncoderPath!;
-                config.ModelConfig.Transducer.Decoder = modelFiles.DecoderPath!;
-                config.ModelConfig.Transducer.Joiner = modelFiles.JoinerPath!;
-                if (string.IsNullOrWhiteSpace(config.ModelConfig.ModelType))
-                    config.ModelConfig.ModelType = "nemo_transducer";
-                break;
+            var config = new OfflineRecognizerConfig();
+            config.FeatConfig.SampleRate = AudioResampler.TargetSampleRate;
+            config.FeatConfig.FeatureDim = modelFiles.FeatureDim > 0 ? modelFiles.FeatureDim : 80;
+            config.ModelConfig.Tokens = modelFiles.TokensPath;
+            config.ModelConfig.NumThreads = useCuda ? 1 : threads;
+            config.ModelConfig.Provider = useCuda ? ComputeRuntimeHelper.GetCudaProviderString() : "cpu";
+            config.ModelConfig.Debug = 0;
 
-            case AsrModelArchitecture.OfflineMoonshine:
-                config.ModelConfig.Moonshine.Preprocessor = modelFiles.MoonshinePreprocessorPath!;
-                config.ModelConfig.Moonshine.Encoder = modelFiles.EncoderPath!;
-                config.ModelConfig.Moonshine.UncachedDecoder = modelFiles.MoonshineUncachedDecoderPath!;
-                config.ModelConfig.Moonshine.CachedDecoder = modelFiles.MoonshineCachedDecoderPath!;
-                break;
+            if (!string.IsNullOrWhiteSpace(modelFiles.ModelType))
+                config.ModelConfig.ModelType = modelFiles.ModelType;
 
-            case AsrModelArchitecture.OfflineWhisper:
-                config.ModelConfig.Whisper.Encoder = modelFiles.EncoderPath!;
-                config.ModelConfig.Whisper.Decoder = modelFiles.DecoderPath!;
-                config.ModelConfig.Whisper.Language = "en";
-                config.ModelConfig.Whisper.Task = "transcribe";
-                break;
+            switch (modelFiles.Architecture)
+            {
+                case AsrModelArchitecture.OfflineNemoTransducer:
+                    if (useCuda && !string.IsNullOrEmpty(modelFiles.GpuEncoderPath) && File.Exists(modelFiles.GpuEncoderPath))
+                    {
+                        config.ModelConfig.Transducer.Encoder = modelFiles.GpuEncoderPath!;
+                        config.ModelConfig.Transducer.Decoder = modelFiles.GpuDecoderPath!;
+                        config.ModelConfig.Transducer.Joiner = modelFiles.GpuJoinerPath!;
+                    }
+                    else if (!string.IsNullOrEmpty(modelFiles.EncoderPath) && File.Exists(modelFiles.EncoderPath))
+                    {
+                        config.ModelConfig.Transducer.Encoder = modelFiles.EncoderPath!;
+                        config.ModelConfig.Transducer.Decoder = modelFiles.DecoderPath!;
+                        config.ModelConfig.Transducer.Joiner = modelFiles.JoinerPath!;
+                    }
+                    else
+                    {
+                        config.ModelConfig.Transducer.Encoder = modelFiles.GpuEncoderPath!;
+                        config.ModelConfig.Transducer.Decoder = modelFiles.GpuDecoderPath!;
+                        config.ModelConfig.Transducer.Joiner = modelFiles.GpuJoinerPath!;
+                    }
+                    if (string.IsNullOrWhiteSpace(config.ModelConfig.ModelType))
+                        config.ModelConfig.ModelType = "nemo_transducer";
+                    break;
 
-            default:
-                throw new NotSupportedException($"Unsupported offline model architecture: {modelFiles.Architecture}");
+                case AsrModelArchitecture.OfflineMoonshine:
+                    config.ModelConfig.Moonshine.Preprocessor = modelFiles.MoonshinePreprocessorPath!;
+                    config.ModelConfig.Moonshine.Encoder = modelFiles.EncoderPath!;
+                    config.ModelConfig.Moonshine.UncachedDecoder = modelFiles.MoonshineUncachedDecoderPath!;
+                    config.ModelConfig.Moonshine.CachedDecoder = modelFiles.MoonshineCachedDecoderPath!;
+                    break;
+
+                case AsrModelArchitecture.OfflineWhisper:
+                    config.ModelConfig.Whisper.Encoder = modelFiles.EncoderPath!;
+                    config.ModelConfig.Whisper.Decoder = modelFiles.DecoderPath!;
+                    config.ModelConfig.Whisper.Language = "en";
+                    config.ModelConfig.Whisper.Task = "transcribe";
+                    break;
+
+                default:
+                    throw new NotSupportedException($"Unsupported offline model architecture: {modelFiles.Architecture}");
+            }
+
+            config.DecodingMethod = "greedy_search";
+            return config;
         }
 
-        config.DecodingMethod = "greedy_search";
-
-        var newRecognizer = new OfflineRecognizer(config);
+        OfflineRecognizer newRecognizer;
+        bool usedCuda = false;
+        if (wantCuda)
+        {
+            try
+            {
+                newRecognizer = new OfflineRecognizer(BuildConfig(useCuda: true));
+                usedCuda = true;
+            }
+            catch
+            {
+                newRecognizer = new OfflineRecognizer(BuildConfig(useCuda: false));
+                usedCuda = false;
+            }
+        }
+        else
+        {
+            newRecognizer = new OfflineRecognizer(BuildConfig(useCuda: false));
+        }
 
         VoiceActivityDetector CreateVad()
         {
@@ -515,6 +608,7 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
 
             _offlineRecognizer = newRecognizer;
             _loadedFiles = modelFiles;
+            _activeExecutionProvider = usedCuda ? "CUDA" : "CPU";
             _offlineChannels[AudioSourceKind.System] = sysState;
             _offlineChannels[AudioSourceKind.Microphone] = micState;
         }
@@ -1134,6 +1228,7 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         _onlineIsNemotron = false;
         _onlineIsParakeetUnified = false;
         _onlineSupportsLanguagePrompt = false;
+        _activeExecutionProvider = "CPU";
         _smoothedDecodeMs = 0;
         _lastFormattedText[AudioSourceKind.System] = string.Empty;
         _lastFormattedText[AudioSourceKind.Microphone] = string.Empty;

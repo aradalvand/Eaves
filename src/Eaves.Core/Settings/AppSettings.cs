@@ -18,6 +18,13 @@ public enum WindowBackdropPreference
     Solid
 }
 
+public enum ComputeDevicePreference
+{
+    Auto,
+    Cpu,
+    Cuda
+}
+
 public sealed class AppSettings
 {
     public const int CurrentSchemaVersion = 2;
@@ -57,6 +64,7 @@ public sealed class AppSettings
     public double WindowHeight { get; set; } = 204;
 
     public int InferenceThreads { get; set; } = 0; // 0 = auto
+    public ComputeDevicePreference ComputeDevice { get; set; } = ComputeDevicePreference.Auto;
     public float EndpointTrailingSilenceSeconds { get; set; } = 0.85f;
     public bool MinimizeToTrayOnClose { get; set; } = false;
 

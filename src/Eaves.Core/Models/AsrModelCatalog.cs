@@ -269,6 +269,29 @@ public static class AsrModelCatalog
 
         // ═══ NVIDIA Parakeet Unified EN 0.6B ═══
         new AsrModelDescriptor(
+            Id: "parakeet-unified-en-0.6b-560ms-int8",
+            DisplayName: "NVIDIA Parakeet Unified 0.6B 560ms",
+            Tagline: "Fast High-Accuracy English Streaming (CUDA GPU · 6.52% WER)",
+            Description: "NVIDIA Parakeet Unified 0.6B buffered streaming (560 ms latency, 5.6 s context). Requires NVIDIA CUDA FP16 GPU for real-time speed (too heavy for CPU-only).",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-560ms",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-unified-en-0.6b-int8-streaming-560ms.tar.bz2",
+            ApproximateDownloadBytes: 501_360_769,
+            LatencyBadge: "GPU · 560 ms",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "parakeet_unified",
+            LookaheadMs: 560,
+            HuggingFaceRepoId: "nvidia/parakeet-unified-en-0.6b",
+            FamilyId: "parakeet-unified-en-0.6b",
+            FamilyDisplayName: "NVIDIA Parakeet Unified 0.6B",
+            VariantLabel: "560 ms Streaming (CUDA GPU)",
+            VariantSelectorLabel: "Mode"),
+
+        new AsrModelDescriptor(
             Id: "parakeet-unified-en-0.6b-1120ms-int8",
             DisplayName: "NVIDIA Parakeet Unified 0.6B 1.1s",
             Tagline: "Highest-Accuracy English Streaming (6.29% WER)",

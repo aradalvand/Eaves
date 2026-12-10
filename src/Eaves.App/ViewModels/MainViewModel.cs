@@ -66,6 +66,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private readonly SolidColorBrush _emeraldDotBrush = new(Color.FromArgb(255, 52, 211, 153));
     private readonly SolidColorBrush _amberDotBrush = new(Color.FromArgb(255, 251, 191, 36));
     private readonly SolidColorBrush _skyDotBrush = new(Color.FromArgb(255, 56, 189, 248));
+    private readonly SolidColorBrush _cudaDotBrush = new(Color.FromArgb(255, 132, 204, 22));
     private readonly SolidColorBrush _violetDotBrush = new(Color.FromArgb(255, 167, 139, 250));
     private readonly SolidColorBrush _voiceActiveBgBrush = new(Color.FromArgb(0x24, 167, 139, 250));
     private readonly SolidColorBrush _transparentBrush = new(Color.FromArgb(0, 0, 0, 0));
@@ -280,7 +281,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public Visibility PauseActiveVisibility => IsPaused ? Visibility.Visible : Visibility.Collapsed;
     public string CompactGlyph => IsCompactMode ? "\uE740" : "\uE73F";
 
-    public SolidColorBrush ModelDotBrush => IsModelLoaded ? _skyDotBrush : _slateDotBrush;
+    public SolidColorBrush ModelDotBrush => !IsModelLoaded
+        ? _slateDotBrush
+        : (string.Equals(_engine.ActiveExecutionProvider, "CUDA", StringComparison.OrdinalIgnoreCase)
+            ? _cudaDotBrush
+            : _skyDotBrush);
     public SolidColorBrush VoiceDotBrush => IsVoiceDistinctionEnabled ? _violetDotBrush : _slateDotBrush;
     public double VoiceChipOpacity => IsVoiceDistinctionEnabled ? 1.0 : 0.72;
     public SolidColorBrush VoiceChipBackground => IsVoiceDistinctionEnabled ? _voiceActiveBgBrush : _transparentBrush;
@@ -440,15 +445,20 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        string providerSuffix = string.Equals(_engine.ActiveExecutionProvider, "CUDA", StringComparison.OrdinalIgnoreCase)
+            ? "CUDA"
+            : "Sherpa-ONNX";
+
         if (_engine.SupportsStreamingLanguage)
         {
             var lang = AsrModelCatalog.FindLanguageOrDefault(Settings.StreamingLanguage);
-            ModelChipText = $"{ActiveModelName} ({lang.ShortBadge}) · Sherpa-ONNX";
+            ModelChipText = $"{ActiveModelName} ({lang.ShortBadge}) · {providerSuffix}";
         }
         else
         {
-            ModelChipText = $"{ActiveModelName} · Sherpa-ONNX";
+            ModelChipText = $"{ActiveModelName} · {providerSuffix}";
         }
+        OnPropertyChanged(nameof(ModelDotBrush));
     }
 
     partial void OnIsSpeakerModelLoadingChanged(bool value) => RefreshStatusChips();
@@ -590,7 +600,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 Settings.InferenceThreads,
                 Settings.EndpointTrailingSilenceSeconds,
                 ct,
-                streamingLanguage: Settings.StreamingLanguage);
+                streamingLanguage: Settings.StreamingLanguage,
+                computeDevice: Settings.ComputeDevice);
 
             if (ct.IsCancellationRequested || _disposed)
                 return;

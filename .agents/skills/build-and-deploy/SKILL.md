@@ -55,6 +55,11 @@ WSL_PUB="$REPO_ROOT/publish/win-x64"
 mkdir -p "$NTFS_APP" "$WSL_PUB"
 rsync -a --delete "$BUILD_DIR/publish_aot/" "$NTFS_APP/"
 rsync -a --delete "$BUILD_DIR/publish_aot/" "$WSL_PUB/"
+# Preserve Sherpa-ONNX v2.0.4 CUDA DLLs when installed locally
+CUDA_SHERPA="/mnt/c/Users/Arad/AppData/Local/Eaves/cuda-sherpa"
+if [ -d "$CUDA_SHERPA" ]; then
+    cp "$CUDA_SHERPA/"*.dll "$NTFS_APP/"
+fi
 rm -rf "$BUILD_DIR"
 ```
 

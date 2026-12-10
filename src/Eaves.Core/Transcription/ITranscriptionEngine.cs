@@ -1,5 +1,6 @@
 using Eaves.Core.Audio;
 using Eaves.Core.Models;
+using Eaves.Core.Settings;
 
 namespace Eaves.Core.Transcription;
 
@@ -14,6 +15,7 @@ public interface ITranscriptionEngine : IDisposable
     bool IsLoaded { get; }
     bool UsesInternalVad { get; }
     bool SupportsStreamingLanguage { get; }
+    string ActiveExecutionProvider { get; }
     string? LoadedModelName { get; }
     bool HasNativePunctuationAndCasing { get; }
     double LastDecodeMilliseconds { get; }
@@ -23,7 +25,8 @@ public interface ITranscriptionEngine : IDisposable
         int numThreads = 0,
         float endpointTrailingSilenceSeconds = 0.85f,
         CancellationToken cancellationToken = default,
-        string? streamingLanguage = null);
+        string? streamingLanguage = null,
+        ComputeDevicePreference computeDevice = ComputeDevicePreference.Auto);
 
     void SetStreamingLanguage(string? languageCode);
 

@@ -177,6 +177,19 @@ public sealed class ModelManagerTests
             Assert.Equal("nemotron", n35.ModelType);
             Assert.Equal(560, n35.LookaheadMs);
             Assert.True(n35.SupportsLanguagePrompt);
+            Assert.False(n35.HasGpuWeights);
+
+            // Adding FP16 GPU weights alongside INT8 should enable HasGpuWeights automatically
+            File.WriteAllText(Path.Combine(nem35Dir, "encoder.fp16.onnx"), "x");
+            File.WriteAllText(Path.Combine(nem35Dir, "decoder.onnx"), "x");
+            File.WriteAllText(Path.Combine(nem35Dir, "joiner.onnx"), "x");
+
+            var n35Gpu = ModelManager.TryDetectCustomModel(nem35Dir);
+            Assert.NotNull(n35Gpu);
+            Assert.True(n35Gpu!.HasGpuWeights);
+            Assert.EndsWith("encoder.fp16.onnx", n35Gpu.GpuEncoderPath);
+            Assert.EndsWith("decoder.onnx", n35Gpu.GpuDecoderPath);
+            Assert.EndsWith("joiner.onnx", n35Gpu.GpuJoinerPath);
         }
         finally
         {
@@ -218,7 +231,7 @@ public sealed class ModelManagerTests
         Assert.True(nem35.SupportsLanguagePrompt);
 
         var pu = families.Single(f => f.FamilyId == "parakeet-unified-en-0.6b");
-        Assert.Equal(2, pu.Variants.Count);
+        Assert.Equal(3, pu.Variants.Count);
         Assert.Equal("Mode", pu.VariantSelectorLabel);
         Assert.Equal("parakeet-unified-en-0.6b-1120ms-int8", pu.DefaultVariantId);
     }

@@ -173,21 +173,31 @@
                                                 </ComboBox>
                                             </Grid>
 
-                                            <HyperlinkButton Click="OnModelHuggingFaceClick"
-                                                             Visibility="{x:Bind HuggingFaceVisibility, Mode=OneWay}"
-                                                             ToolTipService.ToolTip="{x:Bind HuggingFaceUrl, Mode=OneWay}"
-                                                             Padding="0,1"
-                                                             Margin="0,4,0,0"
-                                                             MinHeight="0"
-                                                             MinWidth="0"
-                                                             HorizontalAlignment="Left">
-                                                <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
-                                                    <FontIcon Glyph="&#xE8A7;" FontSize="10.5" VerticalAlignment="Center" />
-                                                    <TextBlock Text="{x:Bind HuggingFaceRepoId, Mode=OneWay}"
-                                                               FontSize="11"
-                                                               VerticalAlignment="Center" />
-                                                </StackPanel>
-                                            </HyperlinkButton>
+                                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,5,0,0" VerticalAlignment="Center">
+                                                <Border Background="#2476B900"
+                                                        CornerRadius="4"
+                                                        Padding="6,1.5"
+                                                        VerticalAlignment="Center"
+                                                        Visibility="{x:Bind GpuBadgeVisibility, Mode=OneWay}">
+                                                    <TextBlock Text="CUDA FP16" FontSize="10.5" Foreground="#84CC16" FontWeight="SemiBold" />
+                                                </Border>
+
+                                                <HyperlinkButton Click="OnModelHuggingFaceClick"
+                                                                 Visibility="{x:Bind HuggingFaceVisibility, Mode=OneWay}"
+                                                                 ToolTipService.ToolTip="{x:Bind HuggingFaceUrl, Mode=OneWay}"
+                                                                 Padding="0,1"
+                                                                 MinHeight="0"
+                                                                 MinWidth="0"
+                                                                 VerticalAlignment="Center"
+                                                                 HorizontalAlignment="Left">
+                                                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                                        <FontIcon Glyph="&#xE8A7;" FontSize="10.5" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{x:Bind HuggingFaceRepoId, Mode=OneWay}"
+                                                                   FontSize="11"
+                                                                   VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </HyperlinkButton>
+                                            </StackPanel>
 
                                             <StackPanel Margin="0,8,0,0"
                                                         Visibility="{x:Bind BusyVisibility, Mode=OneWay}">
@@ -305,6 +315,23 @@
                                    HorizontalAlignment="Right"
                                    VerticalAlignment="Center" />
                     </Grid>
+
+                    <Grid Margin="0,0,0,8" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="205" />
+                            <ColumnDefinition Width="210" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="Compute device" VerticalAlignment="Center" />
+                        <ComboBox Grid.Column="1"
+                                  ItemsSource="{x:Bind ViewModel.ComputeDeviceOptionLabels}"
+                                  SelectedIndex="{x:Bind ViewModel.SelectedComputeDeviceIndex, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch" />
+                    </Grid>
+                    <TextBlock Text="{x:Bind ViewModel.ComputeRuntimeStatusText, Mode=OneWay}"
+                               FontSize="11.5"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,12" />
 
                     <Grid Margin="0,0,0,8" ColumnSpacing="10">
                         <Grid.ColumnDefinitions>

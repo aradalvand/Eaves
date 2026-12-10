@@ -67,6 +67,9 @@ public partial class App : Application
         var settingsStore = new SettingsStore();
         var settings = settingsStore.Load();
 
+        // Register %LOCALAPPDATA%\Eaves\cuda on process PATH before Sherpa-ONNX loads any native DLL
+        ComputeRuntimeHelper.RegisterCudaDllSearchPath();
+
         _modelManager = new ModelManager();
         var transcriptStore = new TranscriptStore(maxFinalizedEntries: 500);
         var engine = new SherpaStreamingEngine();

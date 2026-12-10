@@ -206,20 +206,7 @@ public sealed class ModelManager
                 ModelType: model.ModelType,
                 LookaheadMs: model.LookaheadMs),
 
-            AsrModelArchitecture.Transducer or AsrModelArchitecture.OfflineNemoTransducer => new AsrModelFiles(
-                DisplayName: model.DisplayName,
-                Architecture: model.Architecture,
-                DirectoryPath: dir,
-                TokensPath: Path.Combine(dir, model.TokensFile),
-                HasNativePunctuationAndCasing: model.HasNativePunctuationAndCasing,
-                FeatureDim: model.FeatureDim,
-                EncoderPath: Path.Combine(dir, model.EncoderFile!),
-                DecoderPath: Path.Combine(dir, model.DecoderFile!),
-                JoinerPath: Path.Combine(dir, model.JoinerFile!),
-                SileroVadPath: vadPath,
-                ModelType: model.ModelType,
-                LookaheadMs: model.LookaheadMs,
-                SupportsLanguagePrompt: model.SupportsLanguagePrompt),
+            AsrModelArchitecture.Transducer or AsrModelArchitecture.OfflineNemoTransducer => BuildTransducerFiles(model, dir, vadPath),
 
             AsrModelArchitecture.OfflineMoonshine => new AsrModelFiles(
                 DisplayName: model.DisplayName,
@@ -251,6 +238,46 @@ public sealed class ModelManager
         };
 
         return files.AllRequiredFilesExist() ? files : null;
+    }
+
+    private static AsrModelFiles BuildTransducerFiles(AsrModelDescriptor model, string dir, string? vadPath)
+    {
+        var (gpuEnc, gpuDec, gpuJoin) = FindGpuTransducerWeights(dir);
+        return new AsrModelFiles(
+            DisplayName: model.DisplayName,
+            Architecture: model.Architecture,
+            DirectoryPath: dir,
+            TokensPath: Path.Combine(dir, model.TokensFile),
+            HasNativePunctuationAndCasing: model.HasNativePunctuationAndCasing,
+            FeatureDim: model.FeatureDim,
+            EncoderPath: Path.Combine(dir, model.EncoderFile!),
+            DecoderPath: Path.Combine(dir, model.DecoderFile!),
+            JoinerPath: Path.Combine(dir, model.JoinerFile!),
+            SileroVadPath: vadPath,
+            ModelType: model.ModelType,
+            LookaheadMs: model.LookaheadMs,
+            SupportsLanguagePrompt: model.SupportsLanguagePrompt,
+            GpuEncoderPath: gpuEnc,
+            GpuDecoderPath: gpuDec,
+            GpuJoinerPath: gpuJoin);
+    }
+
+    private static (string? Encoder, string? Decoder, string? Joiner) FindGpuTransducerWeights(string dir)
+    {
+        string fp16Enc = Path.Combine(dir, "encoder.fp16.onnx");
+        if (!File.Exists(fp16Enc))
+            return (null, null, null);
+
+        string dec = File.Exists(Path.Combine(dir, "decoder.onnx"))
+            ? Path.Combine(dir, "decoder.onnx")
+            : Path.Combine(dir, "decoder.fp16.onnx");
+        string joi = File.Exists(Path.Combine(dir, "joiner.onnx"))
+            ? Path.Combine(dir, "joiner.onnx")
+            : Path.Combine(dir, "joiner.fp16.onnx");
+
+        return File.Exists(dec) && File.Exists(joi)
+            ? (fp16Enc, dec, joi)
+            : (null, null, null);
     }
 
     /// <summary>
@@ -336,6 +363,7 @@ public sealed class ModelManager
                 : folderName.Contains("240ms", StringComparison.OrdinalIgnoreCase) ? 240
                 : folderName.Contains("80ms", StringComparison.OrdinalIgnoreCase) ? 80
                 : 160;
+            var (gpuEnc, gpuDec, gpuJoin) = FindGpuTransducerWeights(directoryPath);
             return new AsrModelFiles(
                 DisplayName: string.IsNullOrWhiteSpace(folderName) ? "Custom Transducer" : folderName,
                 Architecture: arch,
@@ -348,7 +376,10 @@ public sealed class ModelManager
                 JoinerPath: joiner,
                 ModelType: modelType,
                 LookaheadMs: lookahead,
-                SupportsLanguagePrompt: isNemotronMultilingual);
+                SupportsLanguagePrompt: isNemotronMultilingual,
+                GpuEncoderPath: gpuEnc,
+                GpuDecoderPath: gpuDec,
+                GpuJoinerPath: gpuJoin);
         }
 
         if (isWhisper && encoder is not null && decoder is not null)
@@ -381,6 +412,8 @@ public sealed class ModelManager
     }
 
     public bool IsModelInstalled(AsrModelDescriptor model) => ResolveInstalledModel(model) is not null;
+
+    public bool HasGpuWeightsInstalled(AsrModelDescriptor model) => ResolveInstalledModel(model)?.HasGpuWeights == true;
 
     public void DeleteModel(AsrModelDescriptor model)
     {

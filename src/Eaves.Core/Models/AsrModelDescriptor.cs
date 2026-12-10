@@ -99,8 +99,25 @@ public sealed record AsrModelFiles(
     string? SileroVadPath = null,
     string ModelType = "",
     int LookaheadMs = 160,
-    bool SupportsLanguagePrompt = false)
+    bool SupportsLanguagePrompt = false,
+    string? GpuEncoderPath = null,
+    string? GpuDecoderPath = null,
+    string? GpuJoinerPath = null)
 {
+    /// <summary>
+    /// True when FP16 or native FP32 ONNX weights exist for fast CUDA Tensor Core execution
+    /// (dynamic-quantized CPU .int8.onnx models fall back to CPU because CUDA EP bounces QUInt8 ops).
+    /// </summary>
+    public bool HasGpuWeights =>
+        Architecture is AsrModelArchitecture.Transducer or AsrModelArchitecture.OfflineNemoTransducer
+        && ((!string.IsNullOrEmpty(GpuEncoderPath) && File.Exists(GpuEncoderPath)
+             && !string.IsNullOrEmpty(GpuDecoderPath) && File.Exists(GpuDecoderPath)
+             && !string.IsNullOrEmpty(GpuJoinerPath) && File.Exists(GpuJoinerPath))
+            || (!string.IsNullOrEmpty(EncoderPath) && File.Exists(EncoderPath)
+                && !EncoderPath.EndsWith(".int8.onnx", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrEmpty(DecoderPath) && File.Exists(DecoderPath)
+                && !string.IsNullOrEmpty(JoinerPath) && File.Exists(JoinerPath)));
+
     public bool AllRequiredFilesExist()
     {
         if (!File.Exists(TokensPath))
@@ -110,9 +127,12 @@ public sealed record AsrModelFiles(
         {
             AsrModelArchitecture.NemoCtc => !string.IsNullOrEmpty(CtcModelPath) && File.Exists(CtcModelPath),
             AsrModelArchitecture.Transducer or AsrModelArchitecture.OfflineNemoTransducer =>
-                !string.IsNullOrEmpty(EncoderPath) && File.Exists(EncoderPath) &&
-                !string.IsNullOrEmpty(DecoderPath) && File.Exists(DecoderPath) &&
-                !string.IsNullOrEmpty(JoinerPath) && File.Exists(JoinerPath),
+                (!string.IsNullOrEmpty(EncoderPath) && File.Exists(EncoderPath) &&
+                 !string.IsNullOrEmpty(DecoderPath) && File.Exists(DecoderPath) &&
+                 !string.IsNullOrEmpty(JoinerPath) && File.Exists(JoinerPath))
+                || (!string.IsNullOrEmpty(GpuEncoderPath) && File.Exists(GpuEncoderPath) &&
+                    !string.IsNullOrEmpty(GpuDecoderPath) && File.Exists(GpuDecoderPath) &&
+                    !string.IsNullOrEmpty(GpuJoinerPath) && File.Exists(GpuJoinerPath)),
             AsrModelArchitecture.OfflineMoonshine =>
                 !string.IsNullOrEmpty(MoonshinePreprocessorPath) && File.Exists(MoonshinePreprocessorPath) &&
                 !string.IsNullOrEmpty(EncoderPath) && File.Exists(EncoderPath) &&

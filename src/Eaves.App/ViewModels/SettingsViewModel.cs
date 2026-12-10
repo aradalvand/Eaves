@@ -8,6 +8,7 @@ using Eaves.Core.Audio;
 using Eaves.Core.Models;
 using Eaves.Core.Settings;
 using Eaves.Core.Shortcuts;
+using Eaves.Core.Transcription;
 using Windows.UI;
 
 namespace Eaves.App.ViewModels;
@@ -31,9 +32,15 @@ public sealed partial class ModelVariantOption : ObservableObject
     [NotifyPropertyChangedFor(nameof(DisplayText))]
     public partial bool IsActive { get; set; }
 
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DisplayText))]
+    public partial bool HasGpuWeights { get; set; }
+
     public string DisplayText => IsActive
         ? $"{Descriptor.EffectiveVariantLabel} · Active"
-        : (IsInstalled ? $"{Descriptor.EffectiveVariantLabel} · Installed" : Descriptor.EffectiveVariantLabel);
+        : (IsInstalled
+            ? (HasGpuWeights ? $"{Descriptor.EffectiveVariantLabel} · Installed (GPU)" : $"{Descriptor.EffectiveVariantLabel} · Installed")
+            : Descriptor.EffectiveVariantLabel);
 }
 
 public sealed partial class ModelItemViewModel : ObservableObject
@@ -151,6 +158,7 @@ public sealed partial class ModelItemViewModel : ObservableObject
 
     public bool IsInstalled => SelectedVariant.IsInstalled;
     public bool IsSelected => SelectedVariant.IsActive;
+    public Visibility GpuBadgeVisibility => SelectedVariant.HasGpuWeights ? Visibility.Visible : Visibility.Collapsed;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanActivate))]
@@ -169,22 +177,30 @@ public sealed partial class ModelItemViewModel : ObservableObject
     public Visibility BusyVisibility => IsBusy ? Visibility.Visible : Visibility.Collapsed;
     public Visibility DeleteVisibility => IsInstalled ? Visibility.Visible : Visibility.Collapsed;
 
-    public void UpdateInstalledStates(IReadOnlyDictionary<string, bool> installedById)
+    public void UpdateInstalledStates(IReadOnlyDictionary<string, bool> installedById, IReadOnlyDictionary<string, bool>? gpuById = null)
     {
         foreach (var v in Variants)
         {
             if (installedById.TryGetValue(v.Descriptor.Id, out bool installed))
                 v.IsInstalled = installed;
+            if (gpuById is not null && gpuById.TryGetValue(v.Descriptor.Id, out bool hasGpu))
+                v.HasGpuWeights = hasGpu;
         }
         NotifySelectedVariantPropertiesChanged();
     }
 
-    public void SetVariantInstalled(string modelId, bool installed)
+    public void SetVariantInstalled(string modelId, bool installed, bool? hasGpu = null)
     {
         foreach (var v in Variants)
         {
             if (string.Equals(v.Descriptor.Id, modelId, StringComparison.OrdinalIgnoreCase))
+            {
                 v.IsInstalled = installed;
+                if (hasGpu.HasValue)
+                    v.HasGpuWeights = hasGpu.Value;
+                else if (!installed)
+                    v.HasGpuWeights = false;
+            }
         }
         NotifySelectedVariantPropertiesChanged();
     }
@@ -214,6 +230,7 @@ public sealed partial class ModelItemViewModel : ObservableObject
         OnPropertyChanged(nameof(HuggingFaceVisibility));
         OnPropertyChanged(nameof(IsInstalled));
         OnPropertyChanged(nameof(IsSelected));
+        OnPropertyChanged(nameof(GpuBadgeVisibility));
         OnPropertyChanged(nameof(CanActivate));
         OnPropertyChanged(nameof(CanDelete));
         OnPropertyChanged(nameof(ActionLabel));
@@ -323,6 +340,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         RecentCopyWindowSeconds = s.RecentCopyWindowSeconds;
         EndpointTrailingSilence = s.EndpointTrailingSilenceSeconds;
         InferenceThreads = s.InferenceThreads;
+        SelectedComputeDevice = s.ComputeDevice;
         MinimizeToTrayOnClose = s.MinimizeToTrayOnClose;
         CustomModelDirectory = s.CustomModelDirectory ?? string.Empty;
         SelectedStreamingLanguage = AsrModelCatalog.FindLanguageOrDefault(s.StreamingLanguage);
@@ -366,6 +384,18 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public ObservableCollection<string> BackdropOptionLabels { get; } = ["Acrylic", "Mica", "Solid"];
     public IReadOnlyList<int> ThreadOptions { get; } = [0, 1, 2, 4, 6, 8];
     public ObservableCollection<string> ThreadOptionLabels { get; } = ["0 (Auto)", "1", "2", "4", "6", "8"];
+    public IReadOnlyList<ComputeDevicePreference> ComputeDeviceOptions { get; } =
+    [
+        ComputeDevicePreference.Auto,
+        ComputeDevicePreference.Cpu,
+        ComputeDevicePreference.Cuda
+    ];
+    public ObservableCollection<string> ComputeDeviceOptionLabels { get; } =
+    [
+        "Auto (CUDA GPU if ready)",
+        "CPU only",
+        "NVIDIA CUDA (GPU)"
+    ];
 
     public int SelectedSystemDeviceIndex
     {
@@ -432,6 +462,19 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
+    public int SelectedComputeDeviceIndex
+    {
+        get => Math.Max(0, IndexOf(ComputeDeviceOptions, SelectedComputeDevice));
+        set
+        {
+            if (value >= 0 && value < ComputeDeviceOptions.Count && SelectedComputeDevice != ComputeDeviceOptions[value])
+            {
+                SelectedComputeDevice = ComputeDeviceOptions[value];
+                OnPropertyChanged();
+            }
+        }
+    }
+
     private static int IndexOf<T>(IReadOnlyList<T> list, T item)
     {
         for (int i = 0; i < list.Count; i++)
@@ -478,6 +521,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public partial double EndpointTrailingSilence { get; set; }
 
     [ObservableProperty] public partial int InferenceThreads { get; set; }
+    [ObservableProperty] public partial ComputeDevicePreference SelectedComputeDevice { get; set; }
+    [ObservableProperty] public partial string ComputeRuntimeStatusText { get; set; } = "Checking compute runtime...";
     [ObservableProperty] public partial bool MinimizeToTrayOnClose { get; set; }
     [ObservableProperty] public partial string CustomModelDirectory { get; set; } = string.Empty;
     [ObservableProperty] public partial string StatusNote { get; set; } = string.Empty;
@@ -531,24 +576,34 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         var modelTask = Task.Run(() =>
         {
             var installedById = new Dictionary<string, bool>(AsrModelCatalog.All.Count, StringComparer.OrdinalIgnoreCase);
+            var gpuById = new Dictionary<string, bool>(AsrModelCatalog.All.Count, StringComparer.OrdinalIgnoreCase);
             foreach (var model in AsrModelCatalog.All)
-                installedById[model.Id] = _modelManager.IsModelInstalled(model);
+            {
+                var resolved = _modelManager.ResolveInstalledModel(model);
+                installedById[model.Id] = resolved is not null;
+                gpuById[model.Id] = resolved?.HasGpuWeights == true;
+            }
             bool speakerInstalled = _modelManager.IsSpeakerModelInstalled();
-            return (installedById, speakerInstalled);
+            bool cudaReady = ComputeRuntimeHelper.IsCudaRuntimeAvailable();
+            return (installedById, gpuById, speakerInstalled, cudaReady);
         });
 
         var devicesTask = RefreshDevicesAsync();
 
         try
         {
-            var (installedById, speakerInstalled) = await modelTask;
+            var (installedById, gpuById, speakerInstalled, cudaReady) = await modelTask;
             if (!_disposed)
             {
                 _ = _dispatcherQueue.TryEnqueue(() =>
                 {
                     if (_disposed) return;
                     foreach (var m in Models)
-                        m.UpdateInstalledStates(installedById);
+                        m.UpdateInstalledStates(installedById, gpuById);
+
+                    ComputeRuntimeStatusText = cudaReady
+                        ? "NVIDIA CUDA 12 + cuDNN 9 ready · Uses FP16 weights on GPU (~1.4 GB VRAM); auto-falls back to CPU for INT8-only models."
+                        : "CUDA runtime not installed · Running on CPU.";
 
                     SpeakerModelInfoText = speakerInstalled
                         ? $"{SpeakerModelDescriptor.Default.DisplayName} · Installed"
@@ -767,6 +822,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     {
         var s = _mainVm.Settings;
         bool reloadModel = s.InferenceThreads != InferenceThreads
+                           || s.ComputeDevice != SelectedComputeDevice
                            || Math.Abs(s.EndpointTrailingSilenceSeconds - (float)EndpointTrailingSilence) > 0.01f;
         bool restartAudio = (SelectedSystemDevice is not null && s.SystemDeviceId != SelectedSystemDevice.Id)
                             || (SelectedMicrophoneDevice is not null && s.MicrophoneDeviceId != SelectedMicrophoneDevice.Id);
@@ -793,6 +849,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         s.RecentCopyWindowSeconds = (int)Math.Round(RecentCopyWindowSeconds);
         s.EndpointTrailingSilenceSeconds = (float)EndpointTrailingSilence;
         s.InferenceThreads = InferenceThreads;
+        s.ComputeDevice = SelectedComputeDevice;
         s.MinimizeToTrayOnClose = MinimizeToTrayOnClose;
         s.StreamingLanguage = SelectedStreamingLanguage.Code;
 

@@ -17,7 +17,8 @@ Think of it as Windows Live Captions with two major upgrades:
   - Native Windows 11 title bar (Minimize / Maximize / Close + Snap Layouts) paired with a compact controls toolbar, full-window dragging (including drag-safe caption rows), Compact / Expanded modes, Always-on-Top pin, customizable font size & opacity, and system tray icon.
 - **100% Local, Low-Latency Streaming ASR (`Sherpa-ONNX` 2.0.4)**
   - Shares a **single** loaded ONNX model across two independent streaming sessions (`System` + `Microphone`) for minimal RAM usage.
-  - Built-in 1-click **Model Manager** with curated local models (all run 100% locally on CPU, no Python required):
+  - Optional **NVIDIA CUDA GPU Acceleration** (`Settings → Audio & Speed → Compute device`): automatically uses FP16 Tensor Core weights (`~1.4 GB` VRAM, ~0% CPU, 10–24× real time) via Sherpa-ONNX 2.0.4 CUDA 12 + cuDNN 9 with seamless fallback to CPU INT8 when GPU weights or VRAM aren't available.
+  - Built-in 1-click **Model Manager** with curated local models (all run 100% locally on CPU or NVIDIA CUDA GPU, no Python required):
     - **NVIDIA Nemotron Speech Streaming 0.6B (INT8, 128-mel)** *(Recommended Default, 442 MB · `80 / 160 / 560 / 1120 ms` chunk selector)* — true cache-aware streaming with native punctuation, `modified_beam_search`, blank-penalty tuning, 240 ms cold-start pre-warm, and decoder-only resets (`keep_encoder_states=1`) for zero missed words across turn boundaries.
     - **NVIDIA Nemotron 3.5 ASR Streaming 0.6B (INT8, 128-mel)** *(453 MB · `80 / 160 / 320 / 560 / 1120 ms` chunk selector + inline language selector)* — true cache-aware multilingual streaming across **32 languages** with automatic language detection or instant live language pinning.
     - **NVIDIA Parakeet Unified 0.6B (INT8, 128-mel)** *(478 MB · `1120 ms Streaming` or `Offline VAD 5.91% WER`)* — highest-accuracy English streaming and offline unified model with native punctuation.
