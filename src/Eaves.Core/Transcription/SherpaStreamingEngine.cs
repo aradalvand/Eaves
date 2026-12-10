@@ -45,6 +45,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         public long PendingTurnSplitTargetSample { get; set; }
         public int TurnBoundaryAlnumCount { get; set; }
         public bool TurnBoundaryLocked { get; set; }
+        public bool PendingInterleaveSeal { get; set; }
+        public int InterleaveSealAlnumCount { get; set; }
         public bool HasCommittedAnyLine { get; set; }
         public bool HasBufferedSpeech { get; set; }
         public int UnchangedTextSamples { get; set; }
@@ -70,6 +72,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             PendingTurnSplitTargetSample = 0;
             TurnBoundaryAlnumCount = 0;
             TurnBoundaryLocked = false;
+            PendingInterleaveSeal = false;
+            InterleaveSealAlnumCount = 0;
             HasCommittedAnyLine = false;
             HasBufferedSpeech = false;
             UnchangedTextSamples = 0;
@@ -802,6 +806,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             ch.PendingTurnSplitTargetSample = 0;
             ch.TurnBoundaryAlnumCount = 0;
             ch.TurnBoundaryLocked = false;
+            ch.PendingInterleaveSeal = false;
+            ch.InterleaveSealAlnumCount = 0;
             ch.UnchangedTextSamples = 0;
         }
 
@@ -811,6 +817,69 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         bool shouldCommitLine = false;
         if (!string.IsNullOrEmpty(formatted))
         {
+            // If the other audio source (e.g. MIC saying "Right." while SYS was mid-word) just started a new
+            // line below this open line, seal this line cleanly on the very first word boundary (never chopping
+            // mid-word!) so all subsequent speech from this source appears on a new line BELOW the interjection.
+            if (ch.PendingInterleaveSeal)
+            {
+                if (FindWordBoundaryAtOrAfterAlnum(activeRaw, ch.InterleaveSealAlnumCount, out int sealSplitIdx))
+                {
+                    string completedRaw = activeRaw[..sealSplitIdx];
+                    string remainderRaw = activeRaw[sealSplitIdx..];
+                    string completedFormatted = FormatOnlineLineDelta(
+                        completedRaw,
+                        hasNativePunct,
+                        isContinuationLine: ch.HasCommittedAnyLine);
+                    if (!string.IsNullOrEmpty(completedFormatted))
+                    {
+                        ch.ConsumedAlnumCount += CountAlnum(completedRaw);
+                        ch.HasCommittedAnyLine = true;
+                        ch.HadPauseAwaitingSentenceEnd = false;
+                        ch.PauseAlnumCount = 0;
+                        ch.PendingTurnSplitTargetSample = 0;
+                        ch.TurnBoundaryAlnumCount = 0;
+                        ch.TurnBoundaryLocked = false;
+                        ch.PendingInterleaveSeal = false;
+                        ch.InterleaveSealAlnumCount = 0;
+                        ch.UnchangedTextSamples = 0;
+
+                        string remainderFormatted = FormatOnlineLineDelta(
+                            remainderRaw,
+                            hasNativePunct,
+                            isContinuationLine: true);
+                        ch.LastFullRawText = remainderRaw;
+                        _lastFormattedText[source] = remainderFormatted;
+
+                        return new TranscriptionStepResult(
+                            completedFormatted,
+                            IsEndpoint: true,
+                            HasTextChanged: true,
+                            NextPartialText: string.IsNullOrEmpty(remainderFormatted) ? null : remainderFormatted);
+                    }
+                }
+
+                bool endsCleanPunct = TextPostProcessor.EndsWithSentencePunctuation(formatted)
+                                      || formatted[^1] is ',' or ';' or ':';
+                bool briefQuiet = ch.AcousticSilenceSamples >= AudioResampler.TargetSampleRate * 16 / 100
+                                  || ch.UnchangedTextSamples >= AudioResampler.TargetSampleRate * 24 / 100;
+                if (endsCleanPunct || briefQuiet)
+                {
+                    ch.ConsumedAlnumCount += CountAlnum(activeRaw);
+                    ch.HasCommittedAnyLine = true;
+                    ch.HadPauseAwaitingSentenceEnd = false;
+                    ch.PauseAlnumCount = 0;
+                    ch.PendingTurnSplitTargetSample = 0;
+                    ch.TurnBoundaryAlnumCount = 0;
+                    ch.TurnBoundaryLocked = false;
+                    ch.PendingInterleaveSeal = false;
+                    ch.InterleaveSealAlnumCount = 0;
+                    ch.UnchangedTextSamples = 0;
+                    ch.LastFullRawText = string.Empty;
+                    _lastFormattedText[source] = string.Empty;
+                    return new TranscriptionStepResult(formatted, IsEndpoint: true, HasTextChanged: true);
+                }
+            }
+
             // Commit crisply when the speaker has been acoustically quiet for their full pause setting
             // and the final word has already decoded (no double-counting Nemotron's 560 ms lookahead),
             // OR on steady text pause when background noise prevents acoustic silence detection.
@@ -860,6 +929,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
                         ch.PendingTurnSplitTargetSample = 0;
                         ch.TurnBoundaryAlnumCount = 0;
                         ch.TurnBoundaryLocked = false;
+                        ch.PendingInterleaveSeal = false;
+                        ch.InterleaveSealAlnumCount = 0;
                         ch.UnchangedTextSamples = 0;
 
                         string remainderFormatted = FormatOnlineLineDelta(
@@ -922,6 +993,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             ch.PendingTurnSplitTargetSample = 0;
             ch.TurnBoundaryAlnumCount = 0;
             ch.TurnBoundaryLocked = false;
+            ch.PendingInterleaveSeal = false;
+            ch.InterleaveSealAlnumCount = 0;
             ch.HasCommittedAnyLine = true;
             ch.UnchangedTextSamples = 0;
             // CRITICAL: Keep HasBufferedSpeech armed if speech occurred within the full lookahead window
@@ -1484,6 +1557,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             ch.PendingTurnSplitTargetSample = 0;
             ch.TurnBoundaryAlnumCount = 0;
             ch.TurnBoundaryLocked = false;
+            ch.PendingInterleaveSeal = false;
+            ch.InterleaveSealAlnumCount = 0;
             ch.UnchangedTextSamples = 0;
             ch.LastFullRawText = remainderRaw;
             _lastFormattedText[source] = remainderFormatted;
@@ -1492,6 +1567,103 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             remainderText = remainderFormatted;
             return true;
         }
+    }
+
+    public bool TrySealOpenLineForInterleaving(AudioSourceKind source, out string sealedText)
+    {
+        sealedText = string.Empty;
+
+        lock (_sync)
+        {
+            if (_onlineRecognizer is null || !_onlineChannels.TryGetValue(source, out var ch))
+                return false;
+
+            string fullRaw = _onlineRecognizer.GetResult(ch.Stream).Text ?? string.Empty;
+            string activeRaw = SliceAfterConsumedAlnum(fullRaw, ch.ConsumedAlnumCount);
+            if (string.IsNullOrWhiteSpace(activeRaw))
+                return false;
+
+            bool hasNativePunct = _loadedFiles?.HasNativePunctuationAndCasing ?? false;
+            string formatted = FormatOnlineLineDelta(
+                activeRaw,
+                hasNativePunct,
+                isContinuationLine: ch.HasCommittedAnyLine);
+            if (string.IsNullOrEmpty(formatted))
+                return false;
+
+            bool endsCleanPunct = TextPostProcessor.EndsWithSentencePunctuation(formatted)
+                                  || formatted[^1] is ',' or ';' or ':';
+            bool isQuietNow = ch.AcousticSilenceSamples >= AudioResampler.TargetSampleRate * 16 / 100
+                              || ch.UnchangedTextSamples >= AudioResampler.TargetSampleRate * 24 / 100;
+
+            if (endsCleanPunct || isQuietNow)
+            {
+                // Lossless seal via ConsumedAlnumCount: preserves 100% of encoder/decoder/lookahead state
+                // while freezing this line cleanly above the interjecting source.
+                ch.ConsumedAlnumCount += CountAlnum(activeRaw);
+                ch.HasCommittedAnyLine = true;
+                ch.HadPauseAwaitingSentenceEnd = false;
+                ch.PauseAlnumCount = 0;
+                ch.PendingTurnSplitTargetSample = 0;
+                ch.TurnBoundaryAlnumCount = 0;
+                ch.TurnBoundaryLocked = false;
+                ch.PendingInterleaveSeal = false;
+                ch.InterleaveSealAlnumCount = 0;
+                ch.UnchangedTextSamples = 0;
+                ch.LastFullRawText = string.Empty;
+                _lastFormattedText[source] = string.Empty;
+                sealedText = formatted;
+                return true;
+            }
+
+            // Mid-word / continuous speech: seal cleanly on the very next word boundary without chopping a word
+            if (!ch.PendingInterleaveSeal)
+            {
+                ch.PendingInterleaveSeal = true;
+                ch.InterleaveSealAlnumCount = CountAlnum(activeRaw);
+            }
+
+            return false;
+        }
+    }
+
+    private static bool FindWordBoundaryAtOrAfterAlnum(string text, int minAlnum, out int splitIdx)
+    {
+        splitIdx = 0;
+        if (string.IsNullOrEmpty(text) || minAlnum <= 0)
+            return false;
+
+        int seen = 0;
+        int idx = 0;
+        while (idx < text.Length && seen < minAlnum)
+        {
+            if (char.IsLetterOrDigit(text[idx]))
+                seen++;
+            idx++;
+        }
+
+        if (seen < minAlnum)
+            return false;
+
+        // Finish any in-progress word so we never split mid-word
+        while (idx < text.Length && (char.IsLetterOrDigit(text[idx]) || text[idx] is '\'' or '’' or '-'))
+            idx++;
+
+        // Keep trailing punctuation attached to the sealed line
+        while (idx < text.Length && text[idx] is '.' or ',' or ';' or ':' or '!' or '?' or '。' or '？' or '！' or '"' or '\'' or '”' or '’' or ')' or ']')
+            idx++;
+
+        // Only split here once at least one letter/digit of a subsequent word has appeared after this boundary
+        for (int k = idx; k < text.Length; k++)
+        {
+            if (char.IsLetterOrDigit(text[k]))
+            {
+                splitIdx = idx;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static int FindCleanTurnSplitIndex(string activeRaw, int targetAlnum)

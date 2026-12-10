@@ -130,7 +130,7 @@
                             VerticalAlignment="Center"
                             Margin="0,0,6,0">
 
-                    <!-- Unified Copy Group: [ Copy | Auto | ▾ ] -->
+                    <!-- Unified Copy Split Pill: [ Copy | ▾ ] (mode selectable in menu) -->
                     <Border Height="24"
                             CornerRadius="5"
                             Background="{ThemeResource EvPillBgBrush}"
@@ -139,41 +139,33 @@
                             Margin="0,0,6,0">
                         <StackPanel Orientation="Horizontal">
 
-                            <!-- Copy New (resumes from last copy; copies everything on first click) -->
-                            <Button Command="{x:Bind ViewModel.CopyNewCommand}"
+                            <!-- Primary Copy Action (executes active Copy Mode: Copy & Clear / Copy & Resume / Auto-Copy) -->
+                            <Button Command="{x:Bind ViewModel.CopyPrimaryCommand}"
                                     Style="{StaticResource CopyGroupLeftButtonStyle}"
-                                    ToolTipService.ToolTip="Copy new transcript (resumes from last copy)  ·  Ctrl+C">
+                                    ToolTipService.ToolTip="{x:Bind ViewModel.PrimaryCopyToolTip, Mode=OneWay}">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="&#xE8C8;"
                                                FontFamily="{StaticResource FluentIconFont}"
                                                FontSize="11"
                                                VerticalAlignment="Center"
-                                               Margin="0,0,4,0" />
+                                               Margin="0,0,4,0"
+                                               Visibility="{x:Bind ViewModel.CopyNormalIconVisibility, Mode=OneWay}" />
+                                    <TextBlock Text="&#xE895;"
+                                               FontFamily="{StaticResource FluentIconFont}"
+                                               FontSize="11"
+                                               Foreground="#38BDF8"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,4,0"
+                                               Visibility="{x:Bind ViewModel.CopyAutoIconVisibility, Mode=OneWay}" />
                                     <TextBlock Text="Copy" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Button>
 
                             <Border Width="1" Background="{ThemeResource EvSubtleBorderBrush}" />
 
-                            <!-- Auto-Copy Toggle (live-mutates Ctrl+V without Win+V clutter) -->
-                            <ToggleButton IsChecked="{x:Bind ViewModel.IsAutoCopyEnabled, Mode=TwoWay}"
-                                          Style="{StaticResource CopyGroupAutoToggleStyle}"
-                                          ToolTipService.ToolTip="{x:Bind ViewModel.AutoCopyToolTip, Mode=OneWay}">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="&#xE895;"
-                                               FontFamily="{StaticResource FluentIconFont}"
-                                               FontSize="10.5"
-                                               VerticalAlignment="Center"
-                                               Margin="0,0,4,0" />
-                                    <TextBlock Text="Auto" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </ToggleButton>
-
-                            <Border Width="1" Background="{ThemeResource EvSubtleBorderBrush}" />
-
-                            <!-- Copy Options Chevron with native WinUI 3 MenuFlyout -->
+                            <!-- Copy Mode & Options Chevron with native WinUI 3 MenuFlyout -->
                             <Button Style="{StaticResource CopyGroupChevronButtonStyle}"
-                                    ToolTipService.ToolTip="More copy options">
+                                    ToolTipService.ToolTip="Copy mode &amp; options">
                                 <TextBlock Text="&#xE70D;"
                                            FontFamily="{StaticResource FluentIconFont}"
                                            FontSize="9"
@@ -181,30 +173,38 @@
                                            HorizontalAlignment="Center" />
                                 <Button.Flyout>
                                     <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                        <MenuFlyoutItem Text="Copy New (Since Last Copy)"
-                                                        KeyboardAcceleratorTextOverride="Ctrl+C"
-                                                        Command="{x:Bind ViewModel.CopyNewCommand}" />
+                                        <RadioMenuFlyoutItem GroupName="CopyMode"
+                                                             Text="Copy &amp; Clear (Default)"
+                                                             IsChecked="{x:Bind ViewModel.IsCopyAndClearMode, Mode=OneWay}"
+                                                             Command="{x:Bind ViewModel.SetCopyAndClearModeCommand}" />
+                                        <RadioMenuFlyoutItem GroupName="CopyMode"
+                                                             Text="Copy &amp; Resume (Checkpoint)"
+                                                             IsChecked="{x:Bind ViewModel.IsCopyAndResumeMode, Mode=OneWay}"
+                                                             Command="{x:Bind ViewModel.SetCopyAndResumeModeCommand}" />
+                                        <RadioMenuFlyoutItem GroupName="CopyMode"
+                                                             Text="Auto-Copy (Live Clipboard)"
+                                                             KeyboardAcceleratorTextOverride="{x:Bind ViewModel.AutoCopyShortcutHint, Mode=OneWay}"
+                                                             IsChecked="{x:Bind ViewModel.IsAutoCopyMode, Mode=OneWay}"
+                                                             Command="{x:Bind ViewModel.SetAutoCopyModeCommand}" />
+                                        <MenuFlyoutSeparator />
                                         <MenuFlyoutItem Text="Copy All Transcript"
                                                         KeyboardAcceleratorTextOverride="{x:Bind ViewModel.CopyAllShortcutHint, Mode=OneWay}"
                                                         Command="{x:Bind ViewModel.CopyAllCommand}" />
-                                        <MenuFlyoutItem Text="Reset Copy Position to Start"
-                                                        Command="{x:Bind ViewModel.ResetCopyCursorCommand}" />
-                                        <MenuFlyoutSeparator />
                                         <MenuFlyoutItem Text="Copy Last Utterance"
                                                         KeyboardAcceleratorTextOverride="{x:Bind ViewModel.CopyLastShortcutHint, Mode=OneWay}"
                                                         Command="{x:Bind ViewModel.CopyLastCommand}" />
                                         <MenuFlyoutItem Text="{x:Bind ViewModel.CopyRecentMenuHeader, Mode=OneWay}"
                                                         KeyboardAcceleratorTextOverride="{x:Bind ViewModel.CopyRecentShortcutHint, Mode=OneWay}"
                                                         Command="{x:Bind ViewModel.CopyRecentCommand}" />
+                                        <MenuFlyoutItem Text="Reset Copy Checkpoint"
+                                                        Visibility="{x:Bind ViewModel.ResetCopyCheckpointVisibility, Mode=OneWay}"
+                                                        Command="{x:Bind ViewModel.ResetCopyCursorCommand}" />
                                         <MenuFlyoutSeparator />
                                         <MenuFlyoutItem Text="Copy System Audio Only"
                                                         Command="{x:Bind ViewModel.CopySystemOnlyCommand}" />
                                         <MenuFlyoutItem Text="Copy Microphone Only"
                                                         Command="{x:Bind ViewModel.CopyMicOnlyCommand}" />
                                         <MenuFlyoutSeparator />
-                                        <ToggleMenuFlyoutItem Text="Auto-Copy Mode (Live Clipboard, no Win+V clutter)"
-                                                              KeyboardAcceleratorTextOverride="{x:Bind ViewModel.AutoCopyShortcutHint, Mode=OneWay}"
-                                                              IsChecked="{x:Bind ViewModel.IsAutoCopyEnabled, Mode=TwoWay}" />
                                         <ToggleMenuFlyoutItem Text="Distinguish System Voices (Speaker 1, 2...)"
                                                               IsChecked="{x:Bind ViewModel.IsVoiceDistinctionEnabled, Mode=TwoWay}" />
                                         <ToggleMenuFlyoutItem Text="Include Speaker Labels (System / You)"
@@ -332,14 +332,12 @@
                                                 <TextBlock Text="{x:Bind Text, Mode=OneWay}"
                                                            FontSize="{x:Bind CaptionFontSize, Mode=OneWay}"
                                                            Foreground="{ThemeResource EvPrimaryTextBrush}"
-                                                           Opacity="{x:Bind TextOpacity, Mode=OneWay}"
                                                            TextWrapping="Wrap"
                                                            LineHeight="{x:Bind CaptionLineHeight, Mode=OneWay}"
                                                            Visibility="{x:Bind NormalTextVisibility, Mode=OneWay}" />
 
                                                 <RichTextBlock FontSize="{x:Bind CaptionFontSize, Mode=OneWay}"
                                                                Foreground="{ThemeResource EvPrimaryTextBrush}"
-                                                               Opacity="{x:Bind TextOpacity, Mode=OneWay}"
                                                                TextWrapping="Wrap"
                                                                LineHeight="{x:Bind CaptionLineHeight, Mode=OneWay}"
                                                                IsTextSelectionEnabled="False"

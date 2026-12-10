@@ -15,18 +15,20 @@ Every item below reflects an explicit user preference established during iterati
 - **Settings Above MainWindow:** `SettingsWindow` is Win32-owned by `MainWindow` (`GWLP_HWNDPARENT`), mirrors `IsAlwaysOnTop`, and calls `BringToFront()` so it never opens beneath the pinned overlay.
 
 ## 2. Toolbar Layout & Controls
-- **Semantic Grouping:** `Copy` and `Auto` belong together inside one unified split pill: **`[ Copy | Auto | ▾ ]`**.
+- **Unified Copy Split Pill & Selectable Copy Modes:** Do **not** show a standalone `Auto` toggle button in the toolbar. Keep one compact split pill **`[ Copy | ▾ ]`** where the Copy menu (`▾`) lets the user choose the Copy button's mode via `RadioMenuFlyoutItem`:
+  1. **`Copy & Clear` (Default):** Clicking `Copy` (or `Ctrl+C`) copies the transcript and immediately clears the window.
+  2. **`Copy & Resume (Checkpoint)`:** Clicking `Copy` (or `Ctrl+C`) copies only content added since the last copy, placing the inline bookmark ribbon.
+  3. **`Auto-Copy (Live Clipboard)`:** Live-updates the active Windows clipboard after every model output using `CanIncludeInClipboardHistory = 0` and `CanUploadToCloudClipboard = 0` (no `Win+V` clutter); shows a sky-accented sync icon on the Copy pill and `Auto-Copy live/synced` in the bottom status bar.
 - **First-Class `Clear` Button:** `Clear` is a text-based pill button (`🗑 Clear`) on the same visual level as `Copy`, not a bare icon button.
 - **Icon Spacing:** Top toolbar icon buttons keep `Margin="1,0,0,0"` (`1px` gap) so two adjacent active/toggled buttons never visually fuse together.
 - **Audio Source Pills:** `SYS` (sky `#38BDF8`) and `MIC` (emerald `#34D399`) toggle pills each show a live level bar (`22px` / `24px`) and dim to `0.52` opacity when muted. When the microphone is adaptively idle-gated (saving GPU/CPU on steady room hum), the `MIC` icon shifts to muted slate `#94A3B8` and its fixed `24px` meter slot swaps cleanly to an `IDLE` micro-label (zero layout shift).
 
-## 3. Caption Stream & Inline Copy-Bookmark Ribbon
-- **Live vs Final Brightness:** The active, currently-being-transcribed partial line is **full brightness (`Opacity = 1.0`)**; finalized historical lines are slightly softer (`Opacity = 0.80`).
-- **Incremental Resume-from-Last-Copy:** Clicking `Copy` (or `Ctrl+C`) copies only transcript content added since the previous copy bookmark (including mid-sentence continuations appended to an active live line), formatted by default as `System: "..."` / `You: "..."` (or `Speaker 1: "..."` when Voice ID is enabled).
-- **Inline Copy-Bookmark Ribbon ONLY (No Full-Width Divider):**
+## 3. Caption Stream, Cross-Source Ordering & Inline Copy-Bookmark Ribbon
+- **Full Brightness on All Lines (No Dimming):** Do **not** gray out or dim finalized historical lines (`Opacity = 1.0` for all lines). The colored live dot (`5×5` ellipse) on the active line is sufficient on its own to mark the currently-transcribing item.
+- **Chronological Cross-Source Interleaving (`SYS` ↔ `MIC`):** When one audio source starts a new line (e.g., `MIC` saying `"Right."`) while the other source (`SYS`) has an open line above it, seal the open line cleanly at a word/punctuation boundary so all subsequent speech from `SYS` starts on a new line **below** `MIC`'s line instead of appending above it.
+- **Inline Copy-Bookmark Ribbon ONLY (in `Copy & Resume` mode — No Full-Width Divider):**
   - Never insert a full-width `---- Last copied ----` horizontal row below a caption item (it flashes and disappears whenever the speaker continues on the same line).
-  - Always show the compact inline `RichTextBlock` + `InlineUIContainer` bookmark ribbon right at the exact copied cutoff point (both at end-of-line and mid-line): softly dimmed `CopiedPrefixText` → sky-tinted micro-pill (`Copy` + `✓` icons) flush against a luminous cyan vertical gradient cutoff bar → bright `UncopiedSuffixText`.
-- **Clutter-Free Auto-Copy (`Auto` / `Ctrl+Alt+O`):** Live-updates the active Windows clipboard after model output using `CanIncludeInClipboardHistory = 0` and `CanUploadToCloudClipboard = 0` so `Win+V` history is never spammed.
+  - Only show the compact inline `RichTextBlock` + `InlineUIContainer` bookmark ribbon when `CopyMode == CopyActionMode.CopyAndResume`: softly dimmed `CopiedPrefixText` → sky-tinted micro-pill (`Copy` + `✓` icons) flush against a luminous cyan vertical gradient cutoff bar → bright `UncopiedSuffixText`.
 
 ## 4. Bottom Telemetry Status Bar (Hidden in Compact Mode)
 - **Full-Height Flush Segments:** Left clickable segments stretch the full `26px` height of the bar and list **only models/engines** (never `WASAPI`):

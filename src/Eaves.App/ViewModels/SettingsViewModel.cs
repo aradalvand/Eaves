@@ -333,7 +333,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         IncludeLabelsWhenCopying = s.IncludeLabelsWhenCopying;
         QuoteUtterancesWhenCopying = s.QuoteUtterancesWhenCopying;
         IncludeTimestampsWhenCopying = s.IncludeTimestampsWhenCopying;
-        AutoCopyEnabled = s.AutoCopyEnabled;
+        SelectedCopyMode = s.CopyMode;
         DistinguishSystemSpeakers = s.DistinguishSystemSpeakers;
         SpeakerSimilarityThreshold = s.SpeakerSimilarityThreshold;
         EnableVolumeIndependentGain = s.EnableVolumeIndependentGain;
@@ -379,6 +379,18 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public ObservableCollection<AudioDeviceInfo> MicrophoneDevices { get; } = [];
     public ObservableCollection<HotkeyItemViewModel> Hotkeys { get; } = [];
 
+    public IReadOnlyList<CopyActionMode> CopyModeOptions { get; } =
+    [
+        CopyActionMode.CopyAndClear,
+        CopyActionMode.CopyAndResume,
+        CopyActionMode.AutoCopy
+    ];
+    public ObservableCollection<string> CopyModeOptionLabels { get; } =
+    [
+        "Copy & Clear (Default)",
+        "Copy & Resume (Checkpoint)",
+        "Auto-Copy (Live Clipboard · no Win+V clutter)"
+    ];
     public IReadOnlyList<AppThemePreference> ThemeOptions { get; } = Enum.GetValues<AppThemePreference>();
     public ObservableCollection<string> ThemeOptionLabels { get; } = ["System", "Dark", "Light"];
     public IReadOnlyList<WindowBackdropPreference> BackdropOptions { get; } = Enum.GetValues<WindowBackdropPreference>();
@@ -504,7 +516,28 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] public partial bool IncludeLabelsWhenCopying { get; set; }
     [ObservableProperty] public partial bool QuoteUtterancesWhenCopying { get; set; }
     [ObservableProperty] public partial bool IncludeTimestampsWhenCopying { get; set; }
-    [ObservableProperty] public partial bool AutoCopyEnabled { get; set; }
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectedCopyModeIndex))]
+    public partial CopyActionMode SelectedCopyMode { get; set; } = CopyActionMode.CopyAndClear;
+
+    public int SelectedCopyModeIndex
+    {
+        get
+        {
+            for (int i = 0; i < CopyModeOptions.Count; i++)
+            {
+                if (CopyModeOptions[i] == SelectedCopyMode)
+                    return i;
+            }
+            return 0;
+        }
+        set
+        {
+            if (value >= 0 && value < CopyModeOptions.Count && SelectedCopyMode != CopyModeOptions[value])
+                SelectedCopyMode = CopyModeOptions[value];
+        }
+    }
+
     [ObservableProperty] public partial bool DistinguishSystemSpeakers { get; set; }
 
     [ObservableProperty]
@@ -858,7 +891,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         s.IncludeLabelsWhenCopying = IncludeLabelsWhenCopying;
         s.QuoteUtterancesWhenCopying = QuoteUtterancesWhenCopying;
         s.IncludeTimestampsWhenCopying = IncludeTimestampsWhenCopying;
-        s.AutoCopyEnabled = AutoCopyEnabled;
+        s.CopyMode = SelectedCopyMode;
+        s.AutoCopyEnabled = SelectedCopyMode == CopyActionMode.AutoCopy;
         s.DistinguishSystemSpeakers = DistinguishSystemSpeakers;
         s.SpeakerSimilarityThreshold = (float)SpeakerSimilarityThreshold;
         s.EnableVolumeIndependentGain = EnableVolumeIndependentGain;

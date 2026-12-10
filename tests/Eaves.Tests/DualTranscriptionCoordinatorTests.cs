@@ -121,6 +121,21 @@ public sealed class DualTranscriptionCoordinatorTests
         }
 
         public void ResetStream(AudioSourceKind source) => _buffers[source] = string.Empty;
+
+        public bool TrySealOpenLineForInterleaving(AudioSourceKind source, out string sealedText)
+        {
+            if (string.IsNullOrEmpty(_buffers[source]))
+            {
+                sealedText = string.Empty;
+                return false;
+            }
+
+            sealedText = _buffers[source];
+            _buffers[source] = string.Empty;
+            _silenceCounts[source] = 0;
+            return true;
+        }
+
         public void Dispose() { }
     }
 
@@ -143,20 +158,25 @@ public sealed class DualTranscriptionCoordinatorTests
         micSrc.EmitChunk([0.9f, 0.9f]);
         sysSrc.EmitChunk([0.9f, 0.9f]);
 
-        // Wait for silence watchdog to flush both pending partials into finalized entries
+        // Wait for silence watchdog to flush all interleaved partials into finalized entries
         var deadline = DateTime.UtcNow.AddSeconds(3);
         while (DateTime.UtcNow < deadline)
         {
             var finalized = store.GetSnapshot(includePartials: false);
-            if (finalized.Count == 2)
+            if (finalized.Count == 3)
                 break;
             await Task.Delay(50);
         }
 
         var entries = store.GetSnapshot(includePartials: false);
-        Assert.Equal(2, entries.Count);
-        Assert.Contains(entries, e => e.Source == AudioSourceKind.System && e.Text == "system system" && e.IsFinal);
-        Assert.Contains(entries, e => e.Source == AudioSourceKind.Microphone && e.Text == "mic" && e.IsFinal);
+        Assert.Equal(3, entries.Count);
+        Assert.Equal(AudioSourceKind.System, entries[0].Source);
+        Assert.Equal("system", entries[0].Text);
+        Assert.Equal(AudioSourceKind.Microphone, entries[1].Source);
+        Assert.Equal("mic", entries[1].Text);
+        Assert.Equal(AudioSourceKind.System, entries[2].Source);
+        Assert.Equal("system", entries[2].Text);
+        Assert.All(entries, e => Assert.True(e.IsFinal));
     }
 
     [Fact]
@@ -498,5 +518,48 @@ public sealed class DualTranscriptionCoordinatorTests
         await Task.Delay(180);
         Assert.False(coordinator.IsMicIdleGated);
         Assert.Equal(40, engine.ProcessAudioCallCount);
+    }
+
+    [Fact]
+    public async Task CrossSourceInterleavingSealsOpenSystemLineSoSubsequentSystemSpeechStartsBelowMic()
+    {
+        var engine = new FakeStreamingEngine();
+        var sysSrc = new FakeCaptureSource(AudioSourceKind.System);
+        var micSrc = new FakeCaptureSource(AudioSourceKind.Microphone);
+        var store = new TranscriptStore();
+
+        await using var coordinator = new DualTranscriptionCoordinator(engine, sysSrc, micSrc, store);
+        coordinator.ConfigureSources(true, null, true, null);
+
+        var voiced = new float[1280];
+        Array.Fill(voiced, 0.9f);
+        var silent = new float[1280];
+
+        // 1. SYS speaks an open line (no endpoint yet)
+        sysSrc.EmitChunk(voiced, rms: 0.2f);
+        sysSrc.EmitChunk(voiced, rms: 0.2f);
+
+        // 2. MIC interjects ("Right.") and finishes
+        micSrc.EmitChunk(voiced, rms: 0.2f);
+        micSrc.EmitChunk(silent, rms: 0f);
+        micSrc.EmitChunk(silent, rms: 0f);
+
+        // 3. SYS continues speaking AFTER MIC's interjection -> must start a NEW line BELOW MIC!
+        sysSrc.EmitChunk(voiced, rms: 0.2f);
+        sysSrc.EmitChunk(silent, rms: 0f);
+        sysSrc.EmitChunk(silent, rms: 0f);
+
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (DateTime.UtcNow < deadline && store.GetSnapshot(includePartials: false).Count < 3)
+            await Task.Delay(25);
+
+        var lines = store.GetSnapshot(includePartials: true);
+        Assert.Equal(3, lines.Count);
+        Assert.Equal(AudioSourceKind.System, lines[0].Source);
+        Assert.Equal("system system", lines[0].Text);
+        Assert.Equal(AudioSourceKind.Microphone, lines[1].Source);
+        Assert.Equal("mic", lines[1].Text);
+        Assert.Equal(AudioSourceKind.System, lines[2].Source);
+        Assert.Equal("system", lines[2].Text);
     }
 }

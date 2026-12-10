@@ -363,11 +363,9 @@ public sealed class TranscriptStore
                     list.Add(partial);
             }
 
-            list.Sort(static (a, b) =>
-            {
-                int cmp = a.Timestamp.CompareTo(b.Timestamp);
-                return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
-            });
+            // Order strictly by monotonic creation Id so copied text always matches the exact
+            // top-to-bottom visual order in the caption stream (even across cross-source interleaving).
+            list.Sort(static (a, b) => a.Id.CompareTo(b.Id));
         }
 
         return list;

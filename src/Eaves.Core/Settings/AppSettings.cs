@@ -25,9 +25,16 @@ public enum ComputeDevicePreference
     Cuda
 }
 
+public enum CopyActionMode
+{
+    CopyAndClear,
+    CopyAndResume,
+    AutoCopy
+}
+
 public sealed class AppSettings
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
 
@@ -47,6 +54,7 @@ public sealed class AppSettings
     public bool IncludeLabelsWhenCopying { get; set; } = true;
     public bool QuoteUtterancesWhenCopying { get; set; } = true;
     public bool IncludeTimestampsWhenCopying { get; set; } = false;
+    public CopyActionMode CopyMode { get; set; } = CopyActionMode.CopyAndClear;
     public bool AutoCopyEnabled { get; set; } = false;
     public int RecentCopyWindowSeconds { get; set; } = 30;
 
@@ -77,8 +85,17 @@ public sealed class AppSettings
         {
             IncludeLabelsWhenCopying = true;
             QuoteUtterancesWhenCopying = true;
+        }
+
+        if (SchemaVersion < 3)
+        {
+            CopyMode = AutoCopyEnabled ? CopyActionMode.AutoCopy : CopyActionMode.CopyAndClear;
             SchemaVersion = CurrentSchemaVersion;
         }
+
+        if (!Enum.IsDefined(CopyMode))
+            CopyMode = CopyActionMode.CopyAndClear;
+        AutoCopyEnabled = CopyMode == CopyActionMode.AutoCopy;
 
         CaptionFontSize = Math.Clamp(CaptionFontSize, 11, 28);
         WindowOpacity = Math.Clamp(WindowOpacity, 0.5, 1.0);

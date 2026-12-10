@@ -92,7 +92,7 @@ public sealed partial class TranscriptItemViewModel : ObservableObject
     public partial bool ShowSourceBadge { get; set; } = true;
 
     public double CaptionLineHeight => Math.Round(CaptionFontSize * 1.42, 1);
-    public double TextOpacity => IsFinal ? 0.80 : 1.0;
+    public double TextOpacity => 1.0;
     public Visibility BadgeVisibility => ShowSourceBadge ? Visibility.Visible : Visibility.Collapsed;
     public Visibility NormalTextVisibility => HasCopyCheckpoint ? Visibility.Collapsed : Visibility.Visible;
     public Visibility InlineCheckpointVisibility => HasCopyCheckpoint ? Visibility.Visible : Visibility.Collapsed;

@@ -594,7 +594,7 @@ public sealed partial class MainWindow : Window
 
         if (teMods == HotkeyModifiers.Control && key == VirtualKey.C)
         {
-            ViewModel.CopyNewCommand.Execute(null);
+            ViewModel.CopyPrimaryCommand.Execute(null);
             e.Handled = true;
             return;
         }

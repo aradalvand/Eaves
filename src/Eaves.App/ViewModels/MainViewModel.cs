@@ -52,6 +52,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private volatile float _latestSystemLevel;
     private volatile float _latestMicLevel;
     private string _lastAutoCopiedText = string.Empty;
+    private CopyActionMode _lastManualCopyMode = CopyActionMode.CopyAndClear;
     private string _lastTooltipKey = string.Empty;
     private TranscriptItemViewModel? _checkpointItem;
     private int _meterTickCounter;
@@ -109,7 +110,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         WindowOpacity = settings.WindowOpacity;
         IncludeLabelsWhenCopying = settings.IncludeLabelsWhenCopying;
         QuoteUtterancesWhenCopying = settings.QuoteUtterancesWhenCopying;
-        IsAutoCopyEnabled = settings.AutoCopyEnabled;
+        ActiveCopyMode = settings.CopyMode;
+        if (settings.CopyMode != CopyActionMode.AutoCopy)
+            _lastManualCopyMode = settings.CopyMode;
+        IsAutoCopyEnabled = settings.CopyMode == CopyActionMode.AutoCopy;
         IsVoiceDistinctionEnabled = settings.DistinguishSystemSpeakers;
 
         _speakerIdentifier.SimilarityThreshold = settings.SpeakerSimilarityThreshold;
@@ -193,6 +197,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] public partial bool ShowSourceBadges { get; set; }
     [ObservableProperty] public partial bool IncludeLabelsWhenCopying { get; set; }
     [ObservableProperty] public partial bool QuoteUtterancesWhenCopying { get; set; }
+    [ObservableProperty] public partial CopyActionMode ActiveCopyMode { get; set; } = CopyActionMode.CopyAndClear;
     [ObservableProperty] public partial bool IsAutoCopyEnabled { get; set; }
     [ObservableProperty] public partial bool IsVoiceDistinctionEnabled { get; set; }
     [ObservableProperty] public partial bool IsSpeakerModelLoading { get; set; }
@@ -311,6 +316,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         : (IsMicIdleGated
             ? $"Microphone (Idle-gated · saving GPU/CPU, wakes on speech)  ·  {ToggleMicShortcutHint}"
             : $"Microphone (Active · listening)  ·  {ToggleMicShortcutHint}");
+    public bool IsCopyAndClearMode => ActiveCopyMode == CopyActionMode.CopyAndClear;
+    public bool IsCopyAndResumeMode => ActiveCopyMode == CopyActionMode.CopyAndResume;
+    public bool IsAutoCopyMode => ActiveCopyMode == CopyActionMode.AutoCopy;
+    public Visibility CopyNormalIconVisibility => IsAutoCopyMode ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility CopyAutoIconVisibility => IsAutoCopyMode ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ResetCopyCheckpointVisibility => IsCopyAndResumeMode ? Visibility.Visible : Visibility.Collapsed;
+    public string PrimaryCopyToolTip => ActiveCopyMode switch
+    {
+        CopyActionMode.CopyAndClear => "Copy & Clear: copies transcript and clears window  ·  Ctrl+C",
+        CopyActionMode.CopyAndResume => "Copy & Resume: copies new transcript since last copy  ·  Ctrl+C",
+        CopyActionMode.AutoCopy => $"Auto-Copy active: keeps Ctrl+V live without Win+V clutter (click to sync now)  ·  {AutoCopyShortcutHint}",
+        _ => "Copy  ·  Ctrl+C"
+    };
     public string AutoCopyToolTip => $"Auto-Copy Mode: keeps Ctrl+V updated live after every output without cluttering Win+V  ·  {AutoCopyShortcutHint}";
     public string ClearToolTip => $"Clear transcript & reset voices  ·  {ClearShortcutHint}";
     public string PauseToolTip => $"Pause / Resume  ·  {PauseShortcutHint}";
@@ -485,24 +503,76 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     partial void OnIsSpeakerModelLoadingChanged(bool value) => RefreshStatusChips();
 
+    partial void OnActiveCopyModeChanged(CopyActionMode value)
+    {
+        if (!_constructed) return;
+
+        Settings.CopyMode = value;
+        Settings.AutoCopyEnabled = value == CopyActionMode.AutoCopy;
+        if (value != CopyActionMode.AutoCopy)
+            _lastManualCopyMode = value;
+
+        OnPropertyChanged(nameof(IsCopyAndClearMode));
+        OnPropertyChanged(nameof(IsCopyAndResumeMode));
+        OnPropertyChanged(nameof(IsAutoCopyMode));
+        OnPropertyChanged(nameof(CopyNormalIconVisibility));
+        OnPropertyChanged(nameof(CopyAutoIconVisibility));
+        OnPropertyChanged(nameof(ResetCopyCheckpointVisibility));
+        OnPropertyChanged(nameof(PrimaryCopyToolTip));
+
+        if (value != CopyActionMode.CopyAndResume)
+        {
+            _transcriptStore.ResetCopyCursor();
+            RefreshCopyCheckpointVisual();
+        }
+
+        bool wantAuto = value == CopyActionMode.AutoCopy;
+        if (IsAutoCopyEnabled != wantAuto)
+        {
+            IsAutoCopyEnabled = wantAuto;
+        }
+        else
+        {
+            SaveSettingsQuietly();
+            string modeLabel = value switch
+            {
+                CopyActionMode.CopyAndClear => "Copy mode: Copy & Clear",
+                CopyActionMode.CopyAndResume => "Copy mode: Copy & Resume",
+                CopyActionMode.AutoCopy => "Copy mode: Auto-Copy (live Ctrl+V)",
+                _ => "Copy mode updated"
+            };
+            ShowToast(modeLabel);
+        }
+    }
+
     partial void OnIsAutoCopyEnabledChanged(bool value)
     {
         if (!_constructed) return;
         Settings.AutoCopyEnabled = value;
+        Settings.CopyMode = value ? CopyActionMode.AutoCopy : _lastManualCopyMode;
+        if (ActiveCopyMode != Settings.CopyMode)
+        {
+            ActiveCopyMode = Settings.CopyMode;
+            return;
+        }
+
         SaveSettingsQuietly();
         OnPropertyChanged(nameof(AutoCopyStatusVisibility));
+        OnPropertyChanged(nameof(PrimaryCopyToolTip));
 
         if (value)
         {
             _lastAutoCopiedText = string.Empty;
             AutoCopyStatusText = "Auto-Copy live";
             SyncLiveClipboardNow();
-            ShowToast("Auto-Copy ON · Ctrl+V stays live");
+            ShowToast("Copy mode: Auto-Copy (live Ctrl+V)");
         }
         else
         {
             _autoCopyTimer.Stop();
-            ShowToast("Auto-Copy OFF");
+            ShowToast(ActiveCopyMode == CopyActionMode.CopyAndResume
+                ? "Copy mode: Copy & Resume"
+                : "Copy mode: Copy & Clear");
         }
     }
 
@@ -680,7 +750,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         ShowSourceBadges = Settings.ShowSourceBadges;
         IncludeLabelsWhenCopying = Settings.IncludeLabelsWhenCopying;
         QuoteUtterancesWhenCopying = Settings.QuoteUtterancesWhenCopying;
-        IsAutoCopyEnabled = Settings.AutoCopyEnabled;
+        if (ActiveCopyMode != Settings.CopyMode)
+            ActiveCopyMode = Settings.CopyMode;
         _speakerIdentifier.SimilarityThreshold = Settings.SpeakerSimilarityThreshold;
         _coordinator.ConfigureMicVoiceGate(_modelManager.ResolveInstalledSileroVad(), Settings.MicIdleGateSensitivity);
         _engine.SetStreamingLanguage(Settings.StreamingLanguage);
@@ -824,7 +895,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     private void ToggleCompactMode() => IsCompactMode = !IsCompactMode;
 
     [RelayCommand]
-    private void ToggleAutoCopy() => IsAutoCopyEnabled = !IsAutoCopyEnabled;
+    private void ToggleAutoCopy() =>
+        ActiveCopyMode = ActiveCopyMode == CopyActionMode.AutoCopy
+            ? _lastManualCopyMode
+            : CopyActionMode.AutoCopy;
+
+    [RelayCommand]
+    private void SetCopyAndClearMode() => ActiveCopyMode = CopyActionMode.CopyAndClear;
+
+    [RelayCommand]
+    private void SetCopyAndResumeMode() => ActiveCopyMode = CopyActionMode.CopyAndResume;
+
+    [RelayCommand]
+    private void SetAutoCopyMode() => ActiveCopyMode = CopyActionMode.AutoCopy;
 
     [RelayCommand]
     private void ResetDetectedVoices()
@@ -924,6 +1007,74 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     [RelayCommand]
+    private void CopyPrimary()
+    {
+        switch (ActiveCopyMode)
+        {
+            case CopyActionMode.CopyAndClear:
+                CopyAllAndClear();
+                break;
+            case CopyActionMode.CopyAndResume:
+                CopyNew();
+                break;
+            case CopyActionMode.AutoCopy:
+                SyncAutoCopyNow();
+                break;
+        }
+    }
+
+    private void CopyAllAndClear()
+    {
+        var (text, count) = _transcriptStore.GetCopyText(TranscriptCopyMode.All, CreateCopyOptions());
+        if (count == 0 || string.IsNullOrWhiteSpace(text))
+        {
+            ShowToast("No transcript yet");
+            return;
+        }
+
+        if (_clipboardService.TryCopyText(text))
+        {
+            _coordinator.BeginClear();
+            _transcriptStore.Clear();
+            _lastAutoCopiedText = string.Empty;
+            RefreshTranscriptStats();
+            RefreshStatusChips();
+            string noun = count == 1 ? "line" : "lines";
+            ShowToast($"Copied {count} {noun} & cleared");
+            EnqueueControlAction(() =>
+            {
+                _coordinator.ResetTranscriptionState();
+                _ = _dispatcherQueue.TryEnqueue(RefreshStatusChips);
+            });
+        }
+        else
+        {
+            ShowToast("Clipboard busy — try again");
+        }
+    }
+
+    private void SyncAutoCopyNow()
+    {
+        var (text, count) = _transcriptStore.GetCopyText(TranscriptCopyMode.All, CreateCopyOptions());
+        if (count == 0 || string.IsNullOrWhiteSpace(text))
+        {
+            ShowToast("No transcript yet");
+            return;
+        }
+
+        if (_clipboardService.TryUpdateLiveClipboard(text))
+        {
+            _lastAutoCopiedText = text;
+            AutoCopyStatusText = "Auto-Copy synced";
+            ShowToast($"Synced {count} {(count == 1 ? "line" : "lines")} to clipboard");
+        }
+        else
+        {
+            ShowToast("Clipboard busy — try again");
+        }
+    }
+
+    [RelayCommand]
     private void CopyNew()
     {
         bool hadBookmark = _transcriptStore.HasCopyBookmark;
@@ -979,9 +1130,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         if (_clipboardService.TryCopyText(text))
         {
-            _transcriptStore.MarkCurrentAsCopied();
+            if (ActiveCopyMode == CopyActionMode.CopyAndResume)
+            {
+                _transcriptStore.MarkCurrentAsCopied();
+                RefreshCopyCheckpointVisual();
+            }
             _lastAutoCopiedText = text;
-            RefreshCopyCheckpointVisual();
             TranscriptAppended?.Invoke(this, EventArgs.Empty);
             ShowToast($"Copied all ({count} {(count == 1 ? "line" : "lines")})");
         }
@@ -1225,6 +1379,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     private void RefreshCopyCheckpointVisual()
     {
+        if (ActiveCopyMode != CopyActionMode.CopyAndResume)
+        {
+            _checkpointItem?.ClearCopyCheckpoint();
+            _checkpointItem = null;
+            return;
+        }
+
         var state = _transcriptStore.GetCopyCheckpointState();
         if (!state.HasCheckpoint)
         {
@@ -1496,6 +1657,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         OnPropertyChanged(nameof(SystemToggleToolTip));
         OnPropertyChanged(nameof(MicToggleToolTip));
+        OnPropertyChanged(nameof(PrimaryCopyToolTip));
         OnPropertyChanged(nameof(AutoCopyToolTip));
         OnPropertyChanged(nameof(ClearToolTip));
         OnPropertyChanged(nameof(PauseToolTip));

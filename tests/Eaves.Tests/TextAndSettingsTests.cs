@@ -180,4 +180,28 @@ public sealed class TextAndSettingsTests
         Assert.False(TextPostProcessor.TrySplitAtCompletedSentence("Wait... what happened", out _, out _, out _));
         Assert.False(TextPostProcessor.TrySplitAtCompletedSentence("No period yet here", out _, out _, out _));
     }
+
+    [Fact]
+    public void CopyModeDefaultsToCopyAndClearAndMigratesSchemaV2Cleanly()
+    {
+        var fresh = new AppSettings();
+        Assert.Equal(CopyActionMode.CopyAndClear, fresh.CopyMode);
+        Assert.False(fresh.AutoCopyEnabled);
+
+        var v2Manual = new AppSettings { SchemaVersion = 2, AutoCopyEnabled = false, CopyMode = CopyActionMode.CopyAndResume };
+        v2Manual.EnsureValid();
+        Assert.Equal(AppSettings.CurrentSchemaVersion, v2Manual.SchemaVersion);
+        Assert.Equal(CopyActionMode.CopyAndClear, v2Manual.CopyMode);
+        Assert.False(v2Manual.AutoCopyEnabled);
+
+        var v2Auto = new AppSettings { SchemaVersion = 2, AutoCopyEnabled = true };
+        v2Auto.EnsureValid();
+        Assert.Equal(CopyActionMode.AutoCopy, v2Auto.CopyMode);
+        Assert.True(v2Auto.AutoCopyEnabled);
+
+        var v3Resume = new AppSettings { SchemaVersion = AppSettings.CurrentSchemaVersion, CopyMode = CopyActionMode.CopyAndResume };
+        v3Resume.EnsureValid();
+        Assert.Equal(CopyActionMode.CopyAndResume, v3Resume.CopyMode);
+        Assert.False(v3Resume.AutoCopyEnabled);
+    }
 }

@@ -66,4 +66,15 @@ public interface ITranscriptionEngine : IDisposable
     void ClearPendingTurnBoundary(AudioSourceKind source)
     {
     }
+
+    /// <summary>
+    /// Requests that an open line on <paramref name="source"/> seal cleanly so subsequent speech from
+    /// <paramref name="source"/> opens on a new line below an interjecting line from the other audio source.
+    /// Returns true if the line sealed immediately; returns false if mid-word and deferred to the next word boundary.
+    /// </summary>
+    bool TrySealOpenLineForInterleaving(AudioSourceKind source, out string sealedText)
+    {
+        sealedText = string.Empty;
+        return false;
+    }
 }

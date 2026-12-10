@@ -1123,14 +1123,64 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             _speakerChannel.Writer.TryWrite(job);
     }
 
+    private void SealOtherSourceForInterleavingLocked(
+        AudioSourceKind incomingSource,
+        DateTimeOffset timestamp,
+        long clearEpoch)
+    {
+        var other = incomingSource == AudioSourceKind.System
+            ? AudioSourceKind.Microphone
+            : AudioSourceKind.System;
+
+        bool otherHasOpenPartial;
+        lock (_stateLock)
+            otherHasOpenPartial = _hasPendingPartial[other];
+
+        if (!otherHasOpenPartial)
+            return;
+
+        if (!_engine.TrySealOpenLineForInterleaving(other, out string sealedOtherText)
+            || string.IsNullOrWhiteSpace(sealedOtherText))
+        {
+            return;
+        }
+
+        float[]? speakerAudioSnapshot = other == AudioSourceKind.System
+            ? TakeSystemAudioSnapshot(preservePostPauseTail: false)
+            : null;
+
+        lock (_stateLock)
+        {
+            _hasPendingPartial[other] = false;
+            _pendingPartialEndsSentence[other] = false;
+            if (other == AudioSourceKind.System)
+            {
+                _activeSystemPartialId = 0;
+                _activeSystemPartialSpeaker = null;
+                _liveSpeakerIdentifiedForPartialId = 0;
+            }
+        }
+
+        var committed = _transcriptStore.CommitFinal(other, sealedOtherText, timestamp);
+        if (committed is not null && speakerAudioSnapshot is not null)
+            EnqueueSpeakerIdentification(committed.Id, speakerAudioSnapshot, clearEpoch);
+    }
+
     private void HandleStepResultLocked(
         AudioSourceKind source,
         TranscriptionStepResult result,
         DateTimeOffset timestamp,
         long clearEpoch)
     {
+        bool hadExistingPartial;
+        lock (_stateLock)
+            hadExistingPartial = _hasPendingPartial[source];
+
         if (result.IsEndpoint)
         {
+            if (!hadExistingPartial && !string.IsNullOrWhiteSpace(result.Text))
+                SealOtherSourceForInterleavingLocked(source, timestamp, clearEpoch);
+
             bool hasNextPartial = !string.IsNullOrWhiteSpace(result.NextPartialText);
             float[]? speakerAudioSnapshot = null;
             if (source == AudioSourceKind.System)
@@ -1182,6 +1232,9 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
         }
         else if (!string.IsNullOrWhiteSpace(result.Text))
         {
+            if (!hadExistingPartial && result.HasTextChanged)
+                SealOtherSourceForInterleavingLocked(source, timestamp, clearEpoch);
+
             bool endsSentence = TextPostProcessor.EndsWithSentencePunctuation(result.Text);
             lock (_stateLock)
             {
