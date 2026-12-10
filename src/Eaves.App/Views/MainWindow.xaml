@@ -144,12 +144,21 @@
                                     Style="{StaticResource CopyGroupLeftButtonStyle}"
                                     ToolTipService.ToolTip="{x:Bind ViewModel.PrimaryCopyToolTip, Mode=OneWay}">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="&#xE8C8;"
+                                    <!-- Copy & Clear (Cut / scissors) -->
+                                    <TextBlock Text="&#xE8C6;"
                                                FontFamily="{StaticResource FluentIconFont}"
                                                FontSize="11"
                                                VerticalAlignment="Center"
                                                Margin="0,0,4,0"
-                                               Visibility="{x:Bind ViewModel.CopyNormalIconVisibility, Mode=OneWay}" />
+                                               Visibility="{x:Bind ViewModel.CopyClearIconVisibility, Mode=OneWay}" />
+                                    <!-- Copy & Resume (CheckList / checkpoint) -->
+                                    <TextBlock Text="&#xE9D5;"
+                                               FontFamily="{StaticResource FluentIconFont}"
+                                               FontSize="11"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,4,0"
+                                               Visibility="{x:Bind ViewModel.CopyResumeIconVisibility, Mode=OneWay}" />
+                                    <!-- Auto-Copy (Live Sync) -->
                                     <TextBlock Text="&#xE895;"
                                                FontFamily="{StaticResource FluentIconFont}"
                                                FontSize="11"
@@ -176,16 +185,28 @@
                                         <RadioMenuFlyoutItem GroupName="CopyMode"
                                                              Text="Copy &amp; Clear (Default)"
                                                              IsChecked="{x:Bind ViewModel.IsCopyAndClearMode, Mode=OneWay}"
-                                                             Command="{x:Bind ViewModel.SetCopyAndClearModeCommand}" />
+                                                             Command="{x:Bind ViewModel.SetCopyAndClearModeCommand}">
+                                            <RadioMenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE8C6;" />
+                                            </RadioMenuFlyoutItem.Icon>
+                                        </RadioMenuFlyoutItem>
                                         <RadioMenuFlyoutItem GroupName="CopyMode"
                                                              Text="Copy &amp; Resume (Checkpoint)"
                                                              IsChecked="{x:Bind ViewModel.IsCopyAndResumeMode, Mode=OneWay}"
-                                                             Command="{x:Bind ViewModel.SetCopyAndResumeModeCommand}" />
+                                                             Command="{x:Bind ViewModel.SetCopyAndResumeModeCommand}">
+                                            <RadioMenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE9D5;" />
+                                            </RadioMenuFlyoutItem.Icon>
+                                        </RadioMenuFlyoutItem>
                                         <RadioMenuFlyoutItem GroupName="CopyMode"
                                                              Text="Auto-Copy (Live Clipboard)"
                                                              KeyboardAcceleratorTextOverride="{x:Bind ViewModel.AutoCopyShortcutHint, Mode=OneWay}"
                                                              IsChecked="{x:Bind ViewModel.IsAutoCopyMode, Mode=OneWay}"
-                                                             Command="{x:Bind ViewModel.SetAutoCopyModeCommand}" />
+                                                             Command="{x:Bind ViewModel.SetAutoCopyModeCommand}">
+                                            <RadioMenuFlyoutItem.Icon>
+                                                <FontIcon Glyph="&#xE895;" />
+                                            </RadioMenuFlyoutItem.Icon>
+                                        </RadioMenuFlyoutItem>
                                         <MenuFlyoutSeparator />
                                         <MenuFlyoutItem Text="Copy All Transcript"
                                                         KeyboardAcceleratorTextOverride="{x:Bind ViewModel.CopyAllShortcutHint, Mode=OneWay}"

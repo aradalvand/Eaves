@@ -319,7 +319,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public bool IsCopyAndClearMode => ActiveCopyMode == CopyActionMode.CopyAndClear;
     public bool IsCopyAndResumeMode => ActiveCopyMode == CopyActionMode.CopyAndResume;
     public bool IsAutoCopyMode => ActiveCopyMode == CopyActionMode.AutoCopy;
-    public Visibility CopyNormalIconVisibility => IsAutoCopyMode ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility CopyClearIconVisibility => IsCopyAndClearMode ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility CopyResumeIconVisibility => IsCopyAndResumeMode ? Visibility.Visible : Visibility.Collapsed;
     public Visibility CopyAutoIconVisibility => IsAutoCopyMode ? Visibility.Visible : Visibility.Collapsed;
     public Visibility ResetCopyCheckpointVisibility => IsCopyAndResumeMode ? Visibility.Visible : Visibility.Collapsed;
     public string PrimaryCopyToolTip => ActiveCopyMode switch
@@ -515,7 +516,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(IsCopyAndClearMode));
         OnPropertyChanged(nameof(IsCopyAndResumeMode));
         OnPropertyChanged(nameof(IsAutoCopyMode));
-        OnPropertyChanged(nameof(CopyNormalIconVisibility));
+        OnPropertyChanged(nameof(CopyClearIconVisibility));
+        OnPropertyChanged(nameof(CopyResumeIconVisibility));
         OnPropertyChanged(nameof(CopyAutoIconVisibility));
         OnPropertyChanged(nameof(ResetCopyCheckpointVisibility));
         OnPropertyChanged(nameof(PrimaryCopyToolTip));
