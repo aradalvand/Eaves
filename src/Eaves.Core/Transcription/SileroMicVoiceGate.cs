@@ -49,7 +49,7 @@ public sealed class SileroMicVoiceGate : IMicVoiceGate
     }
 
     public static float MapSensitivityToThreshold(float sensitivity) =>
-        Math.Clamp(0.20f + Math.Clamp(sensitivity, 0.05f, 0.95f) * 0.65f, 0.22f, 0.85f);
+        Math.Clamp(0.14f + Math.Clamp(sensitivity, 0.05f, 0.95f) * 0.50f, 0.15f, 0.72f);
 
     public void Configure(string? sileroVadPath, float sensitivity)
     {
@@ -166,7 +166,7 @@ public sealed class SileroMicVoiceGate : IMicVoiceGate
             cfg.Provider = "cpu";
             cfg.Debug = 0;
 
-            _vad = new VoiceActivityDetector(cfg, bufferSizeInSeconds: 2.0f);
+            _vad = new VoiceActivityDetector(cfg, bufferSizeInSeconds: 15.0f);
             _loadedPath = _configuredPath;
             _loadedThreshold = targetThreshold;
             _pending.Clear();

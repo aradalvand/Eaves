@@ -17,7 +17,7 @@ namespace Eaves.Core.Transcription;
 public sealed class DualTranscriptionCoordinator : IAsyncDisposable
 {
     private const int MaxUtteranceAudioSamples = AudioResampler.TargetSampleRate * 8;   // 8 s rolling cap for voice ID
-    private const int SystemIdleSilenceSkipChunks = 25;                                  // 2.0 s quiet grace before System idle-skip
+    private const int SystemIdleSilenceSkipChunks = 40;                                  // 3.2 s quiet grace before System idle-skip (preserves ultra-quiet onsets)
     private const float SystemIdleSilenceRmsThreshold = 0.00010f;                        // -80 dBFS: skips digital silence, never drops 1% volume speech
     private const float MicIdleSilenceRmsThreshold = 0.00035f;                           // -69 dBFS: baseline floor for dead/muted mics
     private const float MicAmbientMaxTrackRms = 0.025f;                                  // -32 dBFS cap: adapts to condenser-mic room/fan hum without masking speech
@@ -618,7 +618,9 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                         }
                         else
                         {
-                            int micSkipChunks = Math.Clamp((int)Math.Round((1.15f - sensitivity) * 24f), 6, 28);
+                            // Always keep >= 10 chunks (800 ms) settle so 560 ms lookahead models finish decoding
+                            // crisp 1-word replies before re-entering IDLE, even at Max sensitivity.
+                            int micSkipChunks = Math.Clamp((int)Math.Round((1.20f - sensitivity) * 24f), 10, 28);
                             bool usedNeuralVad = false;
                             bool isQuietChunk;
 
@@ -703,16 +705,11 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                     }
                     else
                     {
-                        // System audio (digital loopback): keep ultra-sensitive -80 dBFS threshold so 1% Windows volume is never dropped
+                        // System audio (digital loopback): keep ultra-sensitive -80 dBFS threshold + post-AGC
+                        // sub-frame check so even 1% Windows volume / whisper-quiet onsets are never skipped.
                         bool hasActive = hasPendingPartial || hasBufferedSpeech;
-                        float sampleRms = ComputeRms(chunk.Samples16kMono);
-                        float maxSubframeRms = ComputeMaxSubframeRms(chunk.Samples16kMono);
-                        float rawMaxSubframeRms = (chunk.RmsLevel > 1e-6f && sampleRms > 1e-6f)
-                            ? maxSubframeRms * (chunk.RmsLevel / sampleRms)
-                            : maxSubframeRms;
-
                         bool isQuietChunk = chunk.RmsLevel < SystemIdleSilenceRmsThreshold
-                                            && rawMaxSubframeRms < SystemIdleSilenceRmsThreshold * 1.85f;
+                                            && ComputeMaxSubframeRms(chunk.Samples16kMono) < SystemIdleSilenceRmsThreshold * 2.0f;
 
                         if (!hasActive && isQuietChunk)
                         {
