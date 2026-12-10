@@ -811,7 +811,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                 {
                     var source = AllSources[i];
                     long lastArrival = GetLastArrivalTicks(source);
-                    if (lastArrival == 0 || (now - lastArrival) < 220)
+                    if (lastArrival == 0 || (now - lastArrival) < 350)
                         continue;
 
                     // CRITICAL: Never inject fake silence if real audio chunks for this source are queued for ASR!
@@ -834,7 +834,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                             continue;
 
                         // Re-verify inside _pipelineLock so fresh audio arriving while waiting never gets fake silence
-                        if (GetQueuedCount(source) > 0 || (Environment.TickCount64 - GetLastArrivalTicks(source)) < 200)
+                        if (GetQueuedCount(source) > 0 || (Environment.TickCount64 - GetLastArrivalTicks(source)) < 320)
                             continue;
 
                         var result = _engine.FeedSilence(source, durationMs: 100);

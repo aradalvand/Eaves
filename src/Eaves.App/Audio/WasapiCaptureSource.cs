@@ -18,13 +18,66 @@ namespace Eaves.App.Audio;
 /// </summary>
 public sealed partial class WasapiCaptureSource : IAudioCaptureSource
 {
-    private const int RequestedBufferMs = 200;
+    private const int RequestedBufferMs = 1000;
+    private const int FallbackBufferMs = 200;
     private const long ReftimesPerMillisecond = 10_000L;
     private const int BatchSamples = AudioResampler.TargetSampleRate * 80 / 1000; // 80 ms = 1280 samples (12.5 chunks/sec)
 
     private const uint CreateWaitableTimerHighResolution = 0x00000002;
     private const uint TimerAllAccess = 0x001F0003;
     private const uint WaitObject0 = 0x00000000;
+    private const int ProcessPowerThrottling = 4;
+    private const uint ProcessPowerThrottlingCurrentVersion = 1;
+    private const uint ProcessPowerThrottlingExecutionSpeed = 0x1;
+    private const uint ProcessPowerThrottlingIgnoreTimerResolution = 0x4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessPowerThrottlingState
+    {
+        public uint Version;
+        public uint ControlMask;
+        public uint StateMask;
+    }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    private static partial IntPtr GetCurrentProcess();
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetProcessInformation(
+        IntPtr hProcess,
+        int processInformationClass,
+        ref ProcessPowerThrottlingState processInformation,
+        uint processInformationSize);
+
+    /// <summary>
+    /// Opts Eaves out of Windows 11 EcoQoS background CPU throttling and background timer-resolution
+    /// throttling so unfocused overlay windows never starve WASAPI loopback polling or drop packets.
+    /// </summary>
+    public static void DisableBackgroundPowerThrottling()
+    {
+        try
+        {
+            IntPtr proc = GetCurrentProcess();
+            var state = new ProcessPowerThrottlingState
+            {
+                Version = ProcessPowerThrottlingCurrentVersion,
+                ControlMask = ProcessPowerThrottlingExecutionSpeed | ProcessPowerThrottlingIgnoreTimerResolution,
+                StateMask = 0
+            };
+
+            if (!SetProcessInformation(proc, ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf<ProcessPowerThrottlingState>()))
+            {
+                // Older Windows 10 builds only recognize EXECUTION_SPEED (0x1)
+                state.ControlMask = ProcessPowerThrottlingExecutionSpeed;
+                _ = SetProcessInformation(proc, ProcessPowerThrottling, ref state, (uint)Marshal.SizeOf<ProcessPowerThrottlingState>());
+            }
+        }
+        catch
+        {
+            // Non-critical optimization
+        }
+    }
 
     private static readonly Guid SubtypeIeeeFloat = new("00000003-0000-0010-8000-00aa00389b71");
     private static readonly Guid SubtypePcm = new("00000001-0000-0010-8000-00aa00389b71");
@@ -248,7 +301,7 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
                 var captureThread = new Thread(CaptureThreadMain)
                 {
                     IsBackground = true,
-                    Priority = ThreadPriority.AboveNormal,
+                    Priority = ThreadPriority.Highest,
                     Name = $"Eaves WASAPI {SourceKind}"
                 };
                 _captureThread = captureThread;
@@ -314,12 +367,17 @@ public sealed partial class WasapiCaptureSource : IAudioCaptureSource
                 flags |= WasapiNative.AudclntStreamFlagsEventCallback;
 
             // Deliberately capture directly at native MixFormat (no AutoConvertPcm, no Communications APO gating)
-            // with a generous 200 ms shared-mode ring buffer request.
+            // with a generous 1000 ms shared-mode OS ring buffer (5x overflow immunity during GPU/WDDM spikes,
+            // with zero added latency since we still drain every 8 ms / hardware event).
             long requestedHns = RequestedBufferMs * ReftimesPerMillisecond;
             Guid sessionGuid = Guid.Empty;
-            WasapiNative.ThrowIfFailed(
-                client.Initialize(AudioClientShareMode.Shared, flags, requestedHns, 0L, mixFormatPtr, in sessionGuid),
-                "IAudioClient.Initialize");
+            int initHr = client.Initialize(AudioClientShareMode.Shared, flags, requestedHns, 0L, mixFormatPtr, in sessionGuid);
+            if (initHr < 0)
+            {
+                long fallbackHns = FallbackBufferMs * ReftimesPerMillisecond;
+                initHr = client.Initialize(AudioClientShareMode.Shared, flags, fallbackHns, 0L, mixFormatPtr, in sessionGuid);
+            }
+            WasapiNative.ThrowIfFailed(initHr, "IAudioClient.Initialize");
 
             if (useEventSync)
             {

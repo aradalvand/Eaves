@@ -67,6 +67,9 @@ public partial class App : Application
         var settingsStore = new SettingsStore();
         var settings = settingsStore.Load();
 
+        // Prevent Windows 11 EcoQoS / background timer throttling from starving WASAPI capture threads
+        WasapiCaptureSource.DisableBackgroundPowerThrottling();
+
         // Register %LOCALAPPDATA%\Eaves\cuda on process PATH before Sherpa-ONNX loads any native DLL
         ComputeRuntimeHelper.RegisterCudaDllSearchPath();
 
