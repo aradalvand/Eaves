@@ -692,6 +692,36 @@ public sealed class SherpaStreamingIntegrationTests(ITestOutputHelper output)
         engine.SetStreamingLanguage("fr");
         string frPinned = StreamWav(Path.Combine(files.DirectoryPath, "test_wavs", "fr.wav"));
         Assert.Contains("pays", frPinned, StringComparison.OrdinalIgnoreCase);
+
+        // Also verify 160ms Nemotron 3.5 variant when cached
+        var files160 = manager.ResolveInstalledModel(AsrModelCatalog.FindOrDefault("nemotron-3.5-asr-0.6b-160ms-int8"));
+        if (files160 is not null)
+        {
+            using var engine160 = new SherpaStreamingEngine();
+            await engine160.LoadModelAsync(files160, numThreads: 4, endpointTrailingSilenceSeconds: 0.85f, streamingLanguage: "auto");
+            Assert.True(engine160.SupportsStreamingLanguage);
+
+            var (pcmEs, fmtEs, durEs) = LoadWav(Path.Combine(files160.DirectoryPath, "test_wavs", "es.wav"));
+            var samplesEs = new AudioResampler { EnableAutoGain = false }.Process(pcmEs, fmtEs).Samples;
+            var sw160 = Stopwatch.StartNew();
+            var lines160 = new List<string>();
+            for (int pos = 0; pos < samplesEs.Length; pos += 1280)
+            {
+                var step = engine160.ProcessAudio(AudioSourceKind.System, samplesEs.AsSpan(pos, Math.Min(1280, samplesEs.Length - pos)).ToArray());
+                if (step.IsEndpoint && !string.IsNullOrWhiteSpace(step.Text))
+                    lines160.Add(step.Text);
+            }
+            string tail160 = engine160.DrainFinalText(AudioSourceKind.System);
+            if (!string.IsNullOrWhiteSpace(tail160))
+                lines160.Add(tail160);
+            sw160.Stop();
+
+            double rtf160 = sw160.Elapsed.TotalSeconds / Math.Max(0.1, durEs);
+            string es160 = string.Join(" ", lines160);
+            output.WriteLine($"Nemotron 3.5 160ms [es.wav] ({durEs:F2}s, RTF={rtf160:F3}): \"{es160}\"");
+            Assert.Contains("país", es160, StringComparison.OrdinalIgnoreCase);
+            Assert.True(rtf160 < 0.6, $"Expected fast Nemotron 3.5 160ms RTF < 0.6, got {rtf160:F3}");
+        }
     }
 
     [Fact]

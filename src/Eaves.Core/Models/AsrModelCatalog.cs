@@ -76,7 +76,8 @@ public static class AsrModelCatalog
             DecoderFile: "decoder.int8.onnx",
             JoinerFile: "joiner.int8.onnx",
             ModelType: "nemotron",
-            LookaheadMs: 560),
+            LookaheadMs: 560,
+            HuggingFaceRepoId: "nvidia/nemotron-speech-streaming-en-0.6b"),
 
         new AsrModelDescriptor(
             Id: "nemotron-3.5-asr-0.6b-560ms-int8",
@@ -95,7 +96,28 @@ public static class AsrModelCatalog
             JoinerFile: "joiner.int8.onnx",
             ModelType: "nemotron",
             LookaheadMs: 560,
-            SupportsLanguagePrompt: true),
+            SupportsLanguagePrompt: true,
+            HuggingFaceRepoId: "nvidia/nemotron-3.5-asr-streaming-0.6b"),
+
+        new AsrModelDescriptor(
+            Id: "nemotron-3.5-asr-0.6b-160ms-int8",
+            DisplayName: "NVIDIA Nemotron 3.5 0.6B 160ms",
+            Tagline: "Ultra-Low Latency Multilingual Streaming (32 Languages)",
+            Description: "NVIDIA Nemotron 3.5 cache-aware streaming 0.6B FastConformer INT8 (160 ms lookahead). Snappier word-by-word real-time streaming across 32 languages with auto language detection.",
+            Architecture: AsrModelArchitecture.Transducer,
+            ArchiveFolderName: "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11",
+            DownloadUrl: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-160ms-int8-2026-06-11.tar.bz2",
+            ApproximateDownloadBytes: 475_273_363,
+            LatencyBadge: "32 Langs · 160 ms",
+            HasNativePunctuationAndCasing: true,
+            FeatureDim: 128,
+            EncoderFile: "encoder.int8.onnx",
+            DecoderFile: "decoder.int8.onnx",
+            JoinerFile: "joiner.int8.onnx",
+            ModelType: "nemotron",
+            LookaheadMs: 160,
+            SupportsLanguagePrompt: true,
+            HuggingFaceRepoId: "nvidia/nemotron-3.5-asr-streaming-0.6b"),
 
         new AsrModelDescriptor(
             Id: "parakeet-unified-en-0.6b-1120ms-int8",
@@ -113,7 +135,8 @@ public static class AsrModelCatalog
             DecoderFile: "decoder.int8.onnx",
             JoinerFile: "joiner.int8.onnx",
             ModelType: "parakeet_unified",
-            LookaheadMs: 1120),
+            LookaheadMs: 1120,
+            HuggingFaceRepoId: "nvidia/parakeet-unified-en-0.6b"),
 
         new AsrModelDescriptor(
             Id: "nemotron-speech-0.6b-160ms-int8",
@@ -131,7 +154,8 @@ public static class AsrModelCatalog
             DecoderFile: "decoder.int8.onnx",
             JoinerFile: "joiner.int8.onnx",
             ModelType: "nemotron",
-            LookaheadMs: 160),
+            LookaheadMs: 160,
+            HuggingFaceRepoId: "nvidia/nemotron-speech-streaming-en-0.6b"),
 
         new AsrModelDescriptor(
             Id: "parakeet-tdt-0.6b-v2-int8",
@@ -149,7 +173,8 @@ public static class AsrModelCatalog
             DecoderFile: "decoder.int8.onnx",
             JoinerFile: "joiner.int8.onnx",
             ModelType: "nemo_transducer",
-            LookaheadMs: 0),
+            LookaheadMs: 0,
+            HuggingFaceRepoId: "nvidia/parakeet-tdt-0.6b-v2"),
 
         new AsrModelDescriptor(
             Id: "parakeet-tdt-0.6b-v3-int8",
@@ -167,7 +192,8 @@ public static class AsrModelCatalog
             DecoderFile: "decoder.int8.onnx",
             JoinerFile: "joiner.int8.onnx",
             ModelType: "nemo_transducer",
-            LookaheadMs: 0),
+            LookaheadMs: 0,
+            HuggingFaceRepoId: "nvidia/parakeet-tdt-0.6b-v3"),
 
         new AsrModelDescriptor(
             Id: "moonshine-base-en-int8",
@@ -185,7 +211,8 @@ public static class AsrModelCatalog
             MoonshinePreprocessorFile: "preprocess.onnx",
             MoonshineUncachedDecoderFile: "uncached_decode.int8.onnx",
             MoonshineCachedDecoderFile: "cached_decode.int8.onnx",
-            LookaheadMs: 0),
+            LookaheadMs: 0,
+            HuggingFaceRepoId: "moonshine-ai/moonshine-base"),
 
         new AsrModelDescriptor(
             Id: "whisper-distil-small-en",
@@ -202,7 +229,8 @@ public static class AsrModelCatalog
             TokensFile: "distil-small.en-tokens.txt",
             EncoderFile: "distil-small.en-encoder.int8.onnx",
             DecoderFile: "distil-small.en-decoder.int8.onnx",
-            LookaheadMs: 0),
+            LookaheadMs: 0,
+            HuggingFaceRepoId: "distil-whisper/distil-small.en"),
 
         new AsrModelDescriptor(
             Id: "nemo-fastconformer-80ms-int8",
@@ -217,7 +245,8 @@ public static class AsrModelCatalog
             HasNativePunctuationAndCasing: false,
             FeatureDim: 80,
             CtcModelFile: "model.int8.onnx",
-            LookaheadMs: 80),
+            LookaheadMs: 80,
+            HuggingFaceRepoId: "nvidia/stt_en_fastconformer_hybrid_large_streaming_multi"),
 
         new AsrModelDescriptor(
             Id: "kroko-zipformer-en",
@@ -234,7 +263,8 @@ public static class AsrModelCatalog
             EncoderFile: "encoder.onnx",
             DecoderFile: "decoder.onnx",
             JoinerFile: "joiner.onnx",
-            LookaheadMs: 240)
+            LookaheadMs: 240,
+            HuggingFaceRepoId: "Banafo/Kroko-ASR")
     ];
 
     public static AsrModelDescriptor FindOrDefault(string? id) =>

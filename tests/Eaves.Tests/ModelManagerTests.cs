@@ -101,6 +101,8 @@ public sealed class ModelManagerTests
             Assert.StartsWith("https://", m.DownloadUrl);
             Assert.EndsWith(".tar.bz2", m.DownloadUrl);
             Assert.True(m.ApproximateDownloadBytes > 0);
+            Assert.Contains("/", m.HuggingFaceRepoId);
+            Assert.StartsWith("https://huggingface.co/", m.HuggingFaceUrl);
         });
     }
 

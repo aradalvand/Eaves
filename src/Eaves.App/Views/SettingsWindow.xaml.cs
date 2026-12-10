@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -152,6 +153,22 @@ public sealed partial class SettingsWindow : Window
     {
         if (sender is FrameworkElement fe && fe.DataContext is ModelItemViewModel item)
             await ViewModel.DeleteModelAsync(item);
+    }
+
+    private void OnModelHuggingFaceClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement fe && fe.DataContext is ModelItemViewModel item
+            && !string.IsNullOrWhiteSpace(item.HuggingFaceUrl))
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo(item.HuggingFaceUrl) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                ViewModel.StatusNote = $"Could not open HuggingFace link: {ex.Message}";
+            }
+        }
     }
 
     private void OnBeginHotkeyCaptureClick(object sender, RoutedEventArgs e)

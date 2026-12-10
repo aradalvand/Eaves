@@ -19,7 +19,7 @@ Think of it as Windows Live Captions with two major upgrades:
   - Shares a **single** loaded ONNX model across two independent streaming sessions (`System` + `Microphone`) for minimal RAM usage.
   - Built-in 1-click **Model Manager** with curated local models (all run 100% locally on CPU, no Python required):
     - **NVIDIA Nemotron Speech Streaming 0.6B 560ms (INT8, 128-mel)** *(Recommended Default, 442 MB)* — true cache-aware streaming with native punctuation, `modified_beam_search`, blank-penalty tuning, 240 ms cold-start pre-warm, and decoder-only resets (`keep_encoder_states=1`) for zero missed words across turn boundaries.
-    - **NVIDIA Nemotron 3.5 ASR Streaming 0.6B 560ms (INT8, 128-mel)** *(453 MB)* — true cache-aware multilingual streaming across **32 languages** with automatic language detection or instant live language pinning in Settings.
+    - **NVIDIA Nemotron 3.5 ASR Streaming 0.6B 560ms / 160ms (INT8, 128-mel)** *(453 MB)* — true cache-aware multilingual streaming across **32 languages** with automatic language detection or instant live language pinning in Settings.
     - **NVIDIA Parakeet Unified 0.6B 1.1s (INT8, 128-mel)** *(478 MB)* — highest-accuracy English streaming model (6.29% Open ASR WER, 5.6 s buffered context; heavier CPU load than Nemotron, best on fast CPUs).
     - **NVIDIA Nemotron Speech Streaming 0.6B 160ms (INT8, 128-mel)** *(442 MB)* — ultra-low-latency streaming variant.
     - **NVIDIA Parakeet TDT 0.6B v2 INT8** *(482 MB + 630 KB Silero VAD)* — high-accuracy English offline-chunked ASR with rolling previews.

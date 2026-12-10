@@ -28,6 +28,11 @@ public sealed partial class ModelItemViewModel : ObservableObject
     public string SizeText => Descriptor.FormattedSize;
     public string LatencyBadge => Descriptor.LatencyBadge;
     public string PunctuationBadge => Descriptor.HasNativePunctuationAndCasing ? "Native Punctuation" : "Smart Case";
+    public string HuggingFaceRepoId => Descriptor.HuggingFaceRepoId;
+    public string HuggingFaceUrl => Descriptor.HuggingFaceUrl;
+    public Visibility HuggingFaceVisibility => string.IsNullOrWhiteSpace(Descriptor.HuggingFaceRepoId)
+        ? Visibility.Collapsed
+        : Visibility.Visible;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanActivate))]

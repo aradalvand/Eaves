@@ -47,11 +47,16 @@ public sealed record AsrModelDescriptor(
     string? MoonshineCachedDecoderFile = null,
     string ModelType = "",
     int LookaheadMs = 160,
-    bool SupportsLanguagePrompt = false)
+    bool SupportsLanguagePrompt = false,
+    string HuggingFaceRepoId = "")
 {
     public string FormattedSize => ApproximateDownloadBytes >= 1024 * 1024 * 1024
         ? $"{ApproximateDownloadBytes / (1024.0 * 1024.0 * 1024.0):F2} GB"
         : $"{ApproximateDownloadBytes / (1024.0 * 1024.0):F0} MB";
+
+    public string HuggingFaceUrl => string.IsNullOrWhiteSpace(HuggingFaceRepoId)
+        ? string.Empty
+        : $"https://huggingface.co/{HuggingFaceRepoId}";
 }
 
 public sealed record AsrModelFiles(
