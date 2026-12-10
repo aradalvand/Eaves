@@ -54,6 +54,7 @@ A **single** loaded ONNX recognizer serves two independent streams (`System` + `
 4. **Decoder-Only Resets (`keep_encoder_states = 1`):** At utterance endpoints, resets only the RNN-T decoder state while preserving encoder cache — fixes missed words immediately after a finalized line ends.
 5. **900 ms Lookahead Hold (`HasBufferedSpeech`):** Keeps feeding silence/tail frames through Nemotron's 560 ms right-context lookahead window before idle-skipping so trailing words are never stranded in the encoder buffer.
 6. **Non-Dropping Queue & Flush on Pause / Device Switch:** Audio chunks flush cleanly before resetting transcription state on pause, resume, or default-device hot-swap.
+7. **Sentence-Gated Line Breaking (Punctuated Streaming Models):** For streaming models with native punctuation (`HasNativePunctuationAndCasing = true`, e.g., Parakeet Unified, Nemotron EN, Nemotron 3.5, Kroko), never break into a new line mid-sentence on pauses — only commit a line break once terminal sentence punctuation (`.`, `?`, `!`, `。`, `？`, `！`) is emitted (including retrospective periods via `TextPostProcessor.TrySplitAtCompletedSentence` when a new sentence begins after a pause). Non-punctuated models still break on silence pauses.
 
 ---
 

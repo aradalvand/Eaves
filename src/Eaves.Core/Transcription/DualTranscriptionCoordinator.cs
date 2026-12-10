@@ -58,6 +58,12 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
         [AudioSourceKind.Microphone] = false
     };
 
+    private readonly Dictionary<AudioSourceKind, bool> _pendingPartialEndsSentence = new()
+    {
+        [AudioSourceKind.System] = false,
+        [AudioSourceKind.Microphone] = false
+    };
+
     private readonly Dictionary<AudioSourceKind, int> _consecutiveSilentChunks = new()
     {
         [AudioSourceKind.System] = 0,
@@ -232,6 +238,8 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             {
                 _hasPendingPartial[AudioSourceKind.System] = false;
                 _hasPendingPartial[AudioSourceKind.Microphone] = false;
+                _pendingPartialEndsSentence[AudioSourceKind.System] = false;
+                _pendingPartialEndsSentence[AudioSourceKind.Microphone] = false;
                 _consecutiveSilentChunks[AudioSourceKind.System] = 0;
                 _consecutiveSilentChunks[AudioSourceKind.Microphone] = 0;
                 _idlePreRoll[AudioSourceKind.System].Clear();
@@ -365,6 +373,8 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             {
                 _hasPendingPartial[AudioSourceKind.System] = false;
                 _hasPendingPartial[AudioSourceKind.Microphone] = false;
+                _pendingPartialEndsSentence[AudioSourceKind.System] = false;
+                _pendingPartialEndsSentence[AudioSourceKind.Microphone] = false;
                 _consecutiveSilentChunks[AudioSourceKind.System] = 0;
                 _consecutiveSilentChunks[AudioSourceKind.Microphone] = 0;
                 _idlePreRoll[AudioSourceKind.System].Clear();
@@ -599,10 +609,12 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                 if (!usesInternalVad)
                 {
                     bool hasPendingPartial;
+                    bool partialEndsSentence;
                     bool hasBufferedSpeech;
                     lock (_stateLock)
                     {
                         hasPendingPartial = _hasPendingPartial[chunk.Source];
+                        partialEndsSentence = _pendingPartialEndsSentence[chunk.Source];
                         hasBufferedSpeech = _engine.HasBufferedSpeech(chunk.Source);
                     }
 
@@ -665,10 +677,12 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                                                && rawMaxSubframeRms < idleThreshold * (1.70f + sensitivity * 0.60f);
                             }
 
-                            // For Microphone, never gate mid-sentence (hasPendingPartial == true), but do NOT wait
-                            // for SherpaStreamingEngine's 2.4 s empty-click watchdog hold when zero text is in flight:
-                            // micSkipChunks (0.48–1.12 s+) already spans the model lookahead cleanly.
-                            if (!hasPendingPartial && isQuietChunk)
+                            // Allow MIC IDLE when no sentence-end commit is pending:
+                            // - If the partial already ends with . ? !, wait for the pause timer to commit the line first.
+                            // - If the partial has no terminal punctuation (mid-sentence pause), still allow MIC IDLE after
+                            //   micSkipChunks (~1.28 s) of silence without breaking the line so GPU stays cool while thinking.
+                            bool allowMicIdle = !hasPendingPartial || !partialEndsSentence;
+                            if (allowMicIdle && isQuietChunk)
                             {
                                 _consecutiveSilentChunks[AudioSourceKind.Microphone]++;
                                 if (_consecutiveSilentChunks[AudioSourceKind.Microphone] > micSkipChunks)
@@ -818,13 +832,10 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                     if (GetQueuedCount(source) > 0)
                         continue;
 
-                    bool hasPartial;
-                    lock (_stateLock)
-                        hasPartial = _hasPendingPartial[source];
-
                     // Flush BOTH visible partials AND short buffered speech sitting inside Silero VAD
-                    // ONLY when WASAPI loopback genuinely stopped delivering audio packets.
-                    if (!hasPartial && !_engine.HasBufferedSpeech(source))
+                    // ONLY when WASAPI loopback genuinely stopped delivering audio packets and the engine
+                    // still has buffered speech or an active sentence waiting to flush.
+                    if (!_engine.HasBufferedSpeech(source))
                         continue;
 
                     long wdEpoch = Volatile.Read(ref _clearEpoch);
@@ -895,8 +906,13 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
                         : fallbackAudio;
             }
 
+            bool hasNextPartial = !string.IsNullOrWhiteSpace(result.NextPartialText);
             lock (_stateLock)
-                _hasPendingPartial[source] = false;
+            {
+                _hasPendingPartial[source] = hasNextPartial;
+                _pendingPartialEndsSentence[source] = hasNextPartial
+                    && TextPostProcessor.EndsWithSentencePunctuation(result.NextPartialText);
+            }
 
             if (!string.IsNullOrWhiteSpace(result.Text))
             {
@@ -908,11 +924,18 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             {
                 _transcriptStore.UpdatePartial(source, string.Empty, timestamp);
             }
+
+            if (hasNextPartial)
+                _transcriptStore.UpdatePartial(source, result.NextPartialText!, timestamp);
         }
         else if (!string.IsNullOrWhiteSpace(result.Text))
         {
+            bool endsSentence = TextPostProcessor.EndsWithSentencePunctuation(result.Text);
             lock (_stateLock)
+            {
                 _hasPendingPartial[source] = true;
+                _pendingPartialEndsSentence[source] = endsSentence;
+            }
 
             if (result.HasTextChanged)
                 _transcriptStore.UpdatePartial(source, result.Text, timestamp);
@@ -928,6 +951,7 @@ public sealed class DualTranscriptionCoordinator : IAsyncDisposable
             {
                 hadPending = _hasPendingPartial[source] || _engine.HasBufferedSpeech(source);
                 _hasPendingPartial[source] = false;
+                _pendingPartialEndsSentence[source] = false;
             }
 
             float[]? speakerAudioSnapshot = source == AudioSourceKind.System

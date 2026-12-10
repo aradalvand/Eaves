@@ -137,4 +137,47 @@ public sealed class TextAndSettingsTests
         stab.Reset();
         Assert.Equal("Next sentence", stab.Stabilize("Next sentence"));
     }
+
+    [Fact]
+    public void SentencePunctuationDetectionHandlesTerminalMarksAndRejectsAbbreviationsAndEllipses()
+    {
+        Assert.True(TextPostProcessor.EndsWithSentencePunctuation("Let's ship it."));
+        Assert.True(TextPostProcessor.EndsWithSentencePunctuation("Are you ready?"));
+        Assert.True(TextPostProcessor.EndsWithSentencePunctuation("Great!"));
+        Assert.True(TextPostProcessor.EndsWithSentencePunctuation("He said \"done.\""));
+        Assert.True(TextPostProcessor.EndsWithSentencePunctuation("完了しました。"));
+
+        Assert.False(TextPostProcessor.EndsWithSentencePunctuation("So what I was thinking is"));
+        Assert.False(TextPostProcessor.EndsWithSentencePunctuation("So what I was thinking is,"));
+        Assert.False(TextPostProcessor.EndsWithSentencePunctuation("Wait..."));
+        Assert.False(TextPostProcessor.EndsWithSentencePunctuation("Talk to Dr."));
+        Assert.False(TextPostProcessor.EndsWithSentencePunctuation("Talk to Mr."));
+        Assert.False(TextPostProcessor.EndsWithSentencePunctuation("For example e.g."));
+    }
+
+    [Fact]
+    public void SentenceBoundarySplitterSplitsRetrospectivePeriodsAndIgnoresAbbreviationsOrDecimals()
+    {
+        Assert.True(TextPostProcessor.TrySplitAtCompletedSentence(
+            "the squalid quarter of the brothels. Well, I think",
+            out int splitEnd,
+            out string completed,
+            out string remainder));
+        Assert.Equal("the squalid quarter of the brothels.", completed);
+        Assert.Equal(" Well, I think", remainder);
+        Assert.Equal(completed.Length, splitEnd);
+
+        Assert.True(TextPostProcessor.TrySplitAtCompletedSentence(
+            "Are you sure? Yes, I am",
+            out _,
+            out string qComp,
+            out string qRem));
+        Assert.Equal("Are you sure?", qComp);
+        Assert.Equal(" Yes, I am", qRem);
+
+        Assert.False(TextPostProcessor.TrySplitAtCompletedSentence("Dr. Smith arrived early", out _, out _, out _));
+        Assert.False(TextPostProcessor.TrySplitAtCompletedSentence("Version 3.14 is out", out _, out _, out _));
+        Assert.False(TextPostProcessor.TrySplitAtCompletedSentence("Wait... what happened", out _, out _, out _));
+        Assert.False(TextPostProcessor.TrySplitAtCompletedSentence("No period yet here", out _, out _, out _));
+    }
 }

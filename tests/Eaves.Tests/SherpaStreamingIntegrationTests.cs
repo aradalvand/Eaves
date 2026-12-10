@@ -407,10 +407,13 @@ public sealed class SherpaStreamingIntegrationTests(ITestOutputHelper output)
         afterCount = System.Text.RegularExpressions.Regex.Matches(all, @"\bafter\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
         godCount = System.Text.RegularExpressions.Regex.Matches(all, @"\bgod\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count;
 
-        Assert.True(lines.Count >= 4, $"Expected crisp separate line items across pauses, got {lines.Count}");
+        Assert.True(lines.Count >= 3, $"Expected separate line items at sentence boundaries, got {lines.Count}");
         Assert.Equal(2, afterCount);
         Assert.Equal(2, godCount);
         Assert.All(lines, l => Assert.True(char.IsLetterOrDigit(l[0]), $"Line should not begin with stray punctuation: \"{l}\""));
+        // Every auto-committed line (before final DrainFinalText) must end on sentence-ending punctuation
+        for (int i = 0; i < lines.Count - 1; i++)
+            Assert.True(TextPostProcessor.EndsWithSentencePunctuation(lines[i]), $"Mid-sentence line break should not occur on punctuated model: \"{lines[i]}\"");
     }
 
     [Fact]

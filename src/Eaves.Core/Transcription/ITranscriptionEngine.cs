@@ -8,7 +8,8 @@ public readonly record struct TranscriptionStepResult(
     string Text,
     bool IsEndpoint,
     bool HasTextChanged,
-    float[]? FinalizedAudio16k = null);
+    float[]? FinalizedAudio16k = null,
+    string? NextPartialText = null);
 
 public interface ITranscriptionEngine : IDisposable
 {

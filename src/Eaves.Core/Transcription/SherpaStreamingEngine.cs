@@ -39,6 +39,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
     {
         public OnlineStream Stream { get; private set; } = stream;
         public string LastFullRawText { get; set; } = string.Empty;
+        public int ConsumedRawLength { get; set; }
+        public bool HadPauseAwaitingSentenceEnd { get; set; }
         public bool HasCommittedAnyLine { get; set; }
         public bool HasBufferedSpeech { get; set; }
         public int UnchangedTextSamples { get; set; }
@@ -57,6 +59,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         public void ResetCounters()
         {
             LastFullRawText = string.Empty;
+            ConsumedRawLength = 0;
+            HadPauseAwaitingSentenceEnd = false;
             HasCommittedAnyLine = false;
             HasBufferedSpeech = false;
             UnchangedTextSamples = 0;
@@ -254,7 +258,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
                 return ch.WasSpeechActive || ch.LiveSpeech.Count > 0 || !ch.Vad.IsEmpty();
 
             if (_onlineRecognizer is not null && _onlineChannels.TryGetValue(source, out var onlineCh))
-                return onlineCh.HasBufferedSpeech || !string.IsNullOrEmpty(_lastFormattedText[source]);
+                return onlineCh.HasBufferedSpeech
+                       || (!onlineCh.HadPauseAwaitingSentenceEnd && !string.IsNullOrEmpty(_lastFormattedText[source]));
 
             return false;
         }
@@ -717,29 +722,37 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             RecordDecodeMs(Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds);
 
         string fullRaw = _onlineRecognizer.GetResult(stream).Text ?? string.Empty;
-        if (HasWordContentChanged(ch.LastFullRawText, fullRaw))
+        string activeRaw = ch.ConsumedRawLength > 0
+            ? (ch.ConsumedRawLength < fullRaw.Length ? fullRaw[ch.ConsumedRawLength..] : string.Empty)
+            : fullRaw;
+
+        bool wordContentChanged = HasWordContentChanged(ch.LastFullRawText, activeRaw);
+        if (wordContentChanged)
         {
-            ch.LastFullRawText = fullRaw;
+            ch.LastFullRawText = activeRaw;
             ch.UnchangedTextSamples = 0;
         }
         else
         {
-            ch.LastFullRawText = fullRaw;
+            ch.LastFullRawText = activeRaw;
             ch.UnchangedTextSamples += samples16kMono.Length;
         }
 
+        bool hasNativePunct = _loadedFiles?.HasNativePunctuationAndCasing ?? false;
         string formatted = FormatOnlineLineDelta(
-            fullRaw,
-            _loadedFiles?.HasNativePunctuationAndCasing ?? false,
+            activeRaw,
+            hasNativePunct,
             isContinuationLine: ch.HasCommittedAnyLine);
 
         // If stream only contains stray retrospective punctuation from the previous line (e.g. "." or ","),
         // reset only the decoder (encoder cache & unprocessed frames stay intact!) once brief silence confirms it.
-        if (fullRaw.Length > 0 && string.IsNullOrEmpty(formatted)
+        if (activeRaw.Length > 0 && string.IsNullOrEmpty(formatted)
             && ch.UnchangedTextSamples >= AudioResampler.TargetSampleRate * 35 / 100)
         {
             _onlineRecognizer.Reset(stream);
             ch.LastFullRawText = string.Empty;
+            ch.ConsumedRawLength = 0;
+            ch.HadPauseAwaitingSentenceEnd = false;
             ch.UnchangedTextSamples = 0;
         }
 
@@ -757,10 +770,71 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             bool quietPause = ch.AcousticSilenceSamples >= AudioResampler.TargetSampleRate * 45 / 100
                               && ch.UnchangedTextSamples >= _onlineQuietSplitSamples;
             bool steadyPause = ch.UnchangedTextSamples >= _onlineLineSplitSamples;
-            bool longSentenceWrap = formatted.Length >= OnlineSoftSentenceWrapChars
-                                    && EndsWithSentencePunctuation(formatted);
+            bool pauseReached = fullAcousticPause || quietPause || steadyPause;
+            bool endsSentence = TextPostProcessor.EndsWithSentencePunctuation(formatted);
+            bool longSentenceWrap = formatted.Length >= OnlineSoftSentenceWrapChars && endsSentence;
 
-            shouldCommitLine = fullAcousticPause || quietPause || steadyPause || longSentenceWrap;
+            if (hasNativePunct)
+            {
+                // For punctuated models (Parakeet, Nemotron, etc.): never break mid-sentence!
+                // 1. Break cleanly when the current line already ends with terminal sentence punctuation (. ? !).
+                if (endsSentence && (pauseReached || longSentenceWrap))
+                {
+                    shouldCommitLine = true;
+                }
+                // 2. If the model emitted a retrospective period right as the next sentence began (after a pause
+                //    or long nonstop speech), split cleanly right after that completed sentence boundary.
+                else if ((ch.HadPauseAwaitingSentenceEnd || formatted.Length >= OnlineSoftSentenceWrapChars)
+                         && TextPostProcessor.TrySplitAtCompletedSentence(activeRaw, out int splitEndExcl, out string completedRaw, out string remainderRaw))
+                {
+                    string completedFormatted = FormatOnlineLineDelta(
+                        completedRaw,
+                        hasNativePunct,
+                        isContinuationLine: ch.HasCommittedAnyLine);
+                    if (!string.IsNullOrEmpty(completedFormatted))
+                    {
+                        ch.ConsumedRawLength += splitEndExcl;
+                        ch.HasCommittedAnyLine = true;
+                        ch.HadPauseAwaitingSentenceEnd = false;
+                        ch.UnchangedTextSamples = 0;
+
+                        string remainderFormatted = FormatOnlineLineDelta(
+                            remainderRaw,
+                            hasNativePunct,
+                            isContinuationLine: true);
+                        ch.LastFullRawText = remainderRaw;
+                        _lastFormattedText[source] = remainderFormatted;
+
+                        return new TranscriptionStepResult(
+                            completedFormatted,
+                            IsEndpoint: true,
+                            HasTextChanged: true,
+                            NextPartialText: string.IsNullOrEmpty(remainderFormatted) ? null : remainderFormatted);
+                    }
+                }
+                else if (pauseReached)
+                {
+                    // Mid-sentence pause (no terminal punctuation yet): hold the line open!
+                    ch.HadPauseAwaitingSentenceEnd = true;
+
+                    // Stop silence-watchdog spinning after 2.4 s of complete acoustic silence while keeping the line open
+                    if (ch.AcousticSilenceSamples >= OnlineEmptySilenceLimitSamples
+                        && ch.UnchangedTextSamples >= OnlineEmptySilenceLimitSamples)
+                    {
+                        ch.HasBufferedSpeech = false;
+                        ch.SilentTailSamples = 0;
+                    }
+                }
+                else if (wordContentChanged)
+                {
+                    // Speaker continued the exact same sentence without terminal punctuation
+                    ch.HadPauseAwaitingSentenceEnd = false;
+                }
+            }
+            else
+            {
+                shouldCommitLine = pauseReached || longSentenceWrap;
+            }
         }
 
         if (shouldCommitLine)
@@ -772,6 +846,8 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
             //   100% safe for modified_beam_search!).
             _onlineRecognizer.Reset(stream);
             ch.LastFullRawText = string.Empty;
+            ch.ConsumedRawLength = 0;
+            ch.HadPauseAwaitingSentenceEnd = false;
             ch.HasCommittedAnyLine = true;
             ch.UnchangedTextSamples = 0;
             // CRITICAL: Keep HasBufferedSpeech armed if speech occurred within the full lookahead window
@@ -838,14 +914,6 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
         while (end >= 0 && (char.IsWhiteSpace(span[end]) || span[end] is '.' or ',' or ';' or ':' or '!' or '?'))
             end--;
         return end >= 0 ? span[..(end + 1)] : ReadOnlySpan<char>.Empty;
-    }
-
-    private static bool EndsWithSentencePunctuation(string text)
-    {
-        if (string.IsNullOrEmpty(text))
-            return false;
-        char last = text[^1];
-        return last is '.' or '?' or '!';
     }
 
     private TranscriptionStepResult ProcessOfflineVadUnsafe(
@@ -1168,8 +1236,11 @@ public sealed class SherpaStreamingEngine : ITranscriptionEngine
                     _onlineRecognizer.Decode(onlineStream);
 
                 string fullRaw = _onlineRecognizer.GetResult(onlineStream).Text ?? string.Empty;
+                string activeRaw = onlineCh.ConsumedRawLength > 0
+                    ? (onlineCh.ConsumedRawLength < fullRaw.Length ? fullRaw[onlineCh.ConsumedRawLength..] : string.Empty)
+                    : fullRaw;
                 string formatted = FormatOnlineLineDelta(
-                    fullRaw,
+                    activeRaw,
                     _loadedFiles?.HasNativePunctuationAndCasing ?? false,
                     isContinuationLine: onlineCh.HasCommittedAnyLine);
 
